@@ -8,3 +8,4 @@
 .wire{fill:none;stroke:#67b7ff;stroke-width:3;stroke-linecap:round;stroke-linejoin:round;pointer-events:none;filter:drop-shadow(0 0 3px #4ea7ff55)}
 .wire.preview{stroke:#f6c85f;stroke-width:3;stroke-dasharray:8 6;filter:drop-shadow(0 0 4px #f6c85f66)}
 .canvas{touch-action:none}
+.ai-output p{margin:7px 0}.ai-output h3,.ai-output h4{color:#d9efff;margin:10px 0 5px}.ai-output ul{margin:6px 0;padding-left:20px;min-height:0}.ai-output li{margin:3px 0}.ai-output code{display:inline;background:#0a1826;color:#bfe3ff;padding:1px 4px;border-radius:3px}.ai-error{color:#ff9b9b}.canvas{user-select:none}
