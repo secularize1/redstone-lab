@@ -1,0 +1,43 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>Redstone Lab</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <main class="shell">
+    <header>
+      <p class="eyebrow">REDSTONE LAB</p>
+      <h1>逻辑电路实验室</h1>
+      <p class="subtitle">输入布尔表达式，观察电路输出和完整真值表。</p>
+    </header>
+
+    <section class="panel editor">
+      <label for="expression">布尔表达式</label>
+      <div class="expression-row">
+        <input id="expression" value="A ^ B" spellcheck="false" aria-label="布尔表达式">
+        <button id="compile">编译</button>
+      </div>
+      <p class="hint">支持 !、~、&、|、^ 和括号。^ 表示异或。</p>
+      <p id="error" class="error" role="alert"></p>
+    </section>
+
+    <section class="workspace">
+      <div class="panel">
+        <div class="section-heading"><h2>输入控制</h2><span id="output-label">输出 Y</span></div>
+        <div id="inputs" class="inputs"></div>
+        <div class="result"><span>当前输出</span><strong id="output">—</strong></div>
+      </div>
+      <div class="panel truth-panel">
+        <div class="section-heading"><h2>真值表</h2><span id="row-count"></span></div>
+        <div class="table-wrap"><table id="truth-table"></table></div>
+      </div>
+    </section>
+
+    <footer>逻辑由 Python API 验证，网页只负责交互展示。</footer>
+  </main>
+  <script src="app.js"></script>
+</body>
+</html>
