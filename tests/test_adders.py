@@ -31,3 +31,14 @@ def test_four_bit_ripple_carry_adder():
                                         "Cin": 0})
             value = sum(result[f"S{i}"] << i for i in range(4)) + (result["Cout"] << 4)
             assert value == a + b
+
+
+def test_circuit_json_round_trip():
+    from redstone_lab.circuit import Circuit
+    original = full_adder("bit0")
+    restored = Circuit.from_dict(original.to_dict())
+    assert restored.to_dict() == original.to_dict()
+    assert evaluate(restored, {"bit0.A": 1, "bit0.B": 1, "bit0.Cin": 0}) == {
+        "bit0.S": 0,
+        "bit0.Cout": 1,
+    }
