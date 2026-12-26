@@ -2,4 +2,4 @@
 .expression-import{margin-top:12px}.expression-import input{font-size:13px;padding:8px}.expression-import button{white-space:nowrap}
 .quick-add{position:absolute;z-index:20;display:grid;grid-template-columns:repeat(2,1fr);gap:5px;padding:8px;background:#101a2fee;border:1px solid #41618d;border-radius:10px;box-shadow:0 12px 30px #0007}.quick-add button{background:#1a2e4c;color:#dbeafe;border:1px solid #35547e;border-radius:6px;padding:7px 10px;font-size:11px;cursor:pointer}.quick-add button:hover{background:#2563eb}.canvas{cursor:default}.canvas:active{cursor:grabbing}
 
-.wire{fill:none;stroke:#60a5fa;stroke-width:3;pointer-events:none}.wire.preview{stroke:#fbbf24;stroke-dasharray:7 5}
+.wire{fill:none;stroke:#60a5fa;stroke-width:3;stroke-linecap:round;stroke-linejoin:round;pointer-events:none;filter:drop-shadow(0 0 2px #60a5fa66)}.wire.preview{stroke:#fbbf24;stroke-dasharray:7 5}
