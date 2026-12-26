@@ -17,3 +17,17 @@ def test_full_adder_truth_table():
 
 def test_full_adder_sample():
     assert evaluate(full_adder(), {"A": 1, "B": 0, "Cin": 1}) == {"S": 0, "Cout": 1}
+
+
+def test_four_bit_ripple_carry_adder():
+    from redstone_lab.modules import ripple_carry_adder
+    from redstone_lab.simulator import evaluate
+
+    circuit = ripple_carry_adder(4)
+    for a in range(16):
+        for b in range(16):
+            result = evaluate(circuit, {**{f"A{i}": (a >> i) & 1 for i in range(4)},
+                                        **{f"B{i}": (b >> i) & 1 for i in range(4)},
+                                        "Cin": 0})
+            value = sum(result[f"S{i}"] << i for i in range(4)) + (result["Cout"] << 4)
+            assert value == a + b
