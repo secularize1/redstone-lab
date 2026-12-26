@@ -1,65 +1,19 @@
-const API_BASE = window.REDSTONE_LAB_API || "http://127.0.0.1:8000";
-const expressionInput = document.querySelector("#expression");
-const compileButton = document.querySelector("#compile");
-const inputsBox = document.querySelector("#inputs");
-const outputBox = document.querySelector("#output");
-const outputLabel = document.querySelector("#output-label");
-const table = document.querySelector("#truth-table");
-const errorBox = document.querySelector("#error");
-const rowCount = document.querySelector("#row-count");
-let circuit = null;
-let values = {};
-
-async function request(path, body) {
-  const response = await fetch(`${API_BASE}${path}`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
-  const data = await response.json();
-  if (!response.ok) throw new Error(data.detail || "请求失败");
-  return data;
-}
-
-function renderInputs() {
-  inputsBox.innerHTML = "";
-  circuit.inputs.forEach(name => {
-    const card = document.createElement("button");
-    card.className = `input-card ${values[name] ? "active" : ""}`;
-    card.innerHTML = `<b>${values[name] || 0}</b><span>${name}</span>`;
-    card.addEventListener("click", () => { values[name] = values[name] ? 0 : 1; renderInputs(); updateOutput(); });
-    inputsBox.appendChild(card);
-  });
-}
-
-function renderTable(rows) {
-  const columns = [...circuit.inputs, ...circuit.outputs];
-  table.innerHTML = `<thead><tr>${columns.map(column => `<th>${column}</th>`).join("")}</tr></thead>`;
-  const body = document.createElement("tbody");
-  rows.forEach(row => {
-    const tr = document.createElement("tr");
-    if (circuit.inputs.every(name => row[name] === values[name])) tr.className = "current";
-    tr.innerHTML = columns.map(column => `<td>${row[column]}</td>`).join("");
-    body.appendChild(tr);
-  });
-  table.appendChild(body);
-  rowCount.textContent = `${rows.length} 组输入`;
-}
-
-async function updateOutput() {
-  try {
-    const data = await request("/evaluate", { expression: expressionInput.value, inputs: values });
-    outputBox.textContent = Object.values(data.outputs).join(", ");
-  } catch (error) { outputBox.textContent = "—"; errorBox.textContent = error.message; }
-}
-
-async function compile() {
-  errorBox.textContent = "";
-  try {
-    const requestBody = { expression: expressionInput.value, output: "Y" };
-    const [compiled, tableData] = await Promise.all([request("/compile", requestBody), request("/truth-table", requestBody)]);
-    circuit = compiled.circuit;
-    values = Object.fromEntries(circuit.inputs.map(name => [name, 0]));
-    outputLabel.textContent = `输出 ${circuit.outputs.join(", ")}`;
-    renderInputs(); renderTable(tableData.rows); await updateOutput();
-  } catch (error) { errorBox.textContent = error.message; }
-}
-compileButton.addEventListener("click", compile);
-expressionInput.addEventListener("keydown", event => { if (event.key === "Enter") compile(); });
-compile();
+const palette=["AND","OR","NOT","XOR","NAND","NOR","INPUT","OUTPUT"];
+const state={nodes:[],wires:[],next:1,signals:{},activePort:null,selected:null};
+const nodesEl=document.querySelector('#nodes'),wiresEl=document.querySelector('#wires'),controlsEl=document.querySelector('#controls');
+const defs={AND:{inputs:['A','B'],outputs:['Y']},OR:{inputs:['A','B'],outputs:['Y']},NOT:{inputs:['A'],outputs:['Y']},XOR:{inputs:['A','B'],outputs:['Y']},NAND:{inputs:['A','B'],outputs:['Y']},NOR:{inputs:['A','B'],outputs:['Y']},INPUT:{inputs:[],outputs:['Y']},OUTPUT:{inputs:['A'],outputs:[]}};
+function uid(){return 'n'+state.next++}function addNode(type,x=80+state.nodes.length%3*185,y=70+Math.floor(state.nodes.length/3)*130){const id=uid();state.nodes.push({id,type,x,y,name:type+' '+id.slice(1)});state.signals[id]=0;render();return id}
+function portKey(id,kind,name){return `${id}:${kind}:${name}`}function getPort(id,kind,name){const el=document.querySelector(`[data-port="${portKey(id,kind,name)}"]`);if(!el)return null;const r=el.getBoundingClientRect(),c=document.querySelector('#canvas').getBoundingClientRect();return{x:r.left-c.left+r.width/2,y:r.top-c.top+r.height/2}}
+function connect(a,b){if(a.kind!=='out'||b.kind!=='in')return;state.wires=state.wires.filter(w=>!(w.to.id===b.id&&w.to.name===b.name));state.wires.push({from:a,to:b});render()}
+function render(){nodesEl.innerHTML='';for(const n of state.nodes){const d=document.createElement('div');d.className='node '+(state.selected===n.id?'selected':'');d.style.left=n.x+'px';d.style.top=n.y+'px';d.dataset.id=n.id;d.innerHTML=`<div class="node-head"><span>${n.type}</span><span class="muted">${n.id}</span></div><div class="node-body"><div class="port-col">${defs[n.type].inputs.map(p=>`<div><button class="port input" data-port="${portKey(n.id,'in',p)}"></button><span class="port-label">${p}</span></div>`).join('')}</div><div class="port-col">${defs[n.type].outputs.map(p=>`<div><span class="port-label">${p}</span><button class="port output" data-port="${portKey(n.id,'out',p)}"></button></div>`).join('')}</div></div>`;nodesEl.appendChild(d);d.addEventListener('click',e=>{if(!e.target.classList.contains('port'))state.selected=n.id;render()})}drawWires();renderControls();renderTruth()}
+function drawWires(){wiresEl.innerHTML='';for(const w of state.wires){const a=getPort(w.from.id,'out',w.from.name),b=getPort(w.to.id,'in',w.to.name);if(!a||!b)continue;const path=document.createElementNS('http://www.w3.org/2000/svg','path');const mid=(a.x+b.x)/2;path.setAttribute('d',`M ${a.x} ${a.y} C ${mid} ${a.y}, ${mid} ${b.y}, ${b.x} ${b.y}`);path.setAttribute('class','wire');wiresEl.append(path)}}
+function renderControls(){controlsEl.innerHTML='';const inputs=state.nodes.filter(n=>n.type==='INPUT');if(!inputs.length){controlsEl.innerHTML='<p class="muted">添加 INPUT 组件作为开关。</p>';return}for(const n of inputs){const row=document.createElement('div');row.className='control-row';row.innerHTML=`<span>${n.name}</span><button class="toggle ${state.signals[n.id]?'on':''}">${state.signals[n.id]||0}</button>`;row.querySelector('button').onclick=()=>{state.signals[n.id]=state.signals[n.id]?0:1;render()};controlsEl.append(row)}}
+function topo(){const values={};for(const n of state.nodes){if(n.type==='INPUT')values[n.id]=state.signals[n.id]||0}for(let pass=0;pass<state.nodes.length+1;pass++)for(const n of state.nodes){if(n.type==='INPUT')continue;const ins=defs[n.type].inputs.map(p=>{const w=state.wires.find(x=>x.to.id===n.id&&x.to.name===p);return w?values[w.from.id]??0:0});if(n.type==='OUTPUT'){values[n.id]=ins[0]||0;continue}if(ins.length<defs[n.type].inputs.length)continue;let v=n.type==='NOT'?1-ins[0]:n.type==='AND'?Number(ins.every(Boolean)):n.type==='OR'?Number(ins.some(Boolean)):n.type==='NAND'?1-Number(ins.every(Boolean)):n.type==='NOR'?1-Number(ins.some(Boolean)):Number(ins.reduce((a,b)=>a+b,0)%2);values[n.id]=v}return values}
+function outputValue(){const out=state.nodes.find(n=>n.type==='OUTPUT');return out?(topo()[out.id]??0):'—'}
+function renderTruth(){const ins=state.nodes.filter(n=>n.type==='INPUT');const out=state.nodes.find(n=>n.type==='OUTPUT');const table=document.querySelector('#truth');if(!ins.length||!out){table.innerHTML='';document.querySelector('#rowCount').textContent='—';document.querySelector('#result').textContent='—';return}const rows=[];for(let i=0;i<2**ins.length;i++){ins.forEach((n,j)=>state.signals[n.id]=(i>>j)&1);rows.push({bits:ins.map(n=>state.signals[n.id]),out:outputValue()})}for(const [i,n] of ins.entries())state.signals[n.id]=state.signals[n.id]||0;document.querySelector('#result').textContent=outputValue();document.querySelector('#rowCount').textContent=rows.length+' 组';table.innerHTML=`<thead><tr>${ins.map(n=>`<th>${n.name}</th>`).join('')}<th>Y</th></tr></thead><tbody>${rows.map(r=>`<tr>${r.bits.map(x=>`<td>${x}</td>`).join('')}<td>${r.out}</td></tr>`).join('')}</tbody>`}
+function validate(){const msg=[];if(!state.nodes.some(n=>n.type==='INPUT'))msg.push('缺少输入端');if(!state.nodes.some(n=>n.type==='OUTPUT'))msg.push('缺少输出端');for(const n of state.nodes)for(const p of defs[n.type].inputs)if(!state.wires.some(w=>w.to.id===n.id&&w.to.name===p))msg.push(`${n.type} ${n.id} 的输入 ${p} 未连接`);document.querySelector('#validation').textContent=msg.length?'发现问题':'电路结构完整';document.querySelector('#validation').style.color=msg.length?'#fb7185':'#4ade80';document.querySelector('#messages').innerHTML=(msg.length?msg:['所有输入端口均已连接，可以运行验证。']).map(x=>`<li>${x}</li>`).join('');document.querySelector('#gateCount').textContent=state.nodes.length+' 个模块'}
+function save(){const blob=new Blob([JSON.stringify({format:'redstone-lab.editor.v1',nodes:state.nodes,wires:state.wires},null,2)],{type:'application/json'});const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download='redstone-circuit.rsl.json';a.click();URL.revokeObjectURL(a.href)}
+function load(data){if(data.format!=='redstone-lab.editor.v1')throw Error('不支持的工程格式');state.nodes=data.nodes;state.wires=data.wires;state.next=Math.max(0,...state.nodes.map(n=>Number(n.id.slice(1))))+1;state.signals={};render()}
+for(const type of palette){const b=document.createElement('button');b.textContent=type;b.onclick=()=>addNode(type);document.querySelector('#palette').append(b)}
+document.querySelectorAll('.preset').forEach(b=>b.onclick=()=>{state.nodes=[];state.wires=[];state.next=1;addNode('INPUT',60,150);addNode('INPUT',60,290);addNode('XOR',280,150);addNode('OUTPUT',520,210);render()});document.querySelector('#verifyBtn').onclick=validate;document.querySelector('#saveBtn').onclick=save;document.querySelector('#newBtn').onclick=()=>{state.nodes=[];state.wires=[];state.next=1;render()};document.querySelector('#loadBtn').onchange=e=>{const f=e.target.files[0];if(f){const r=new FileReader();r.onload=()=>{try{load(JSON.parse(r.result))}catch(x){alert(x.message)}};r.readAsText(f)}};
+document.querySelector('#nodes').addEventListener('click',e=>{if(!e.target.classList.contains('port'))return;const raw=e.target.dataset.port.split(':');const current={id:raw[0],kind:raw[1],name:raw[2]};if(state.activePort){connect(state.activePort,current);state.activePort=null}else{state.activePort=current;e.target.classList.add('active')}});render();
