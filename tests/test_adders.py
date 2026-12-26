@@ -1,0 +1,19 @@
+from redstone_lab.modules import half_adder, full_adder
+from redstone_lab.simulator import evaluate, truth_table
+
+
+def test_half_adder_truth_table():
+    table = truth_table(half_adder())
+    assert [(r["S"], r["C"]) for r in table] == [(0, 0), (1, 0), (1, 0), (0, 1)]
+
+
+def test_full_adder_truth_table():
+    table = truth_table(full_adder())
+    assert [(r["S"], r["Cout"]) for r in table] == [
+        (0, 0), (1, 0), (1, 0), (0, 1),
+        (1, 0), (0, 1), (0, 1), (1, 1),
+    ]
+
+
+def test_full_adder_sample():
+    assert evaluate(full_adder(), {"A": 1, "B": 0, "Cin": 1}) == {"S": 0, "Cout": 1}
