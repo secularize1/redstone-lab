@@ -1,4 +1,4 @@
-<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Redstone Lab · Logic Workbench</title><link rel="stylesheet" href="style.css?v=world3"></head><body>
+<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Redstone Lab · Logic Workbench</title><link rel="stylesheet" href="style.css?v=world1"></head><body>
 <div class="app">
   <aside class="sidebar">
     <div class="brand"><span class="brand-mark">⌁</span><div><b>REDSTONE LAB</b><small>logic workbench</small></div></div>
@@ -8,7 +8,7 @@
     <div class="side-spacer"></div><div class="bridge-hint"><i></i><div><strong>实验模式</strong><small>浏览器本地运行 · 可导出到 Minecraft</small></div></div>
   </aside>
   <main class="main">
-    <header class="topbar"><div><div class="eyebrow">INTERACTIVE DIGITAL LOGIC</div><h1>逻辑电路工作台</h1><p class="subtitle">把布尔表达式变成可以观察、验证和搬进 Minecraft 的电路。</p></div><div class="actions"><span id="statusPill" class="status-pill"><i></i> 本地工作区</span><button id="apiBtn" class="ghost">API 设置</button><button id="mcBtn" class="ghost">导出到 Minecraft</button><button id="newBtn" class="ghost">新建</button><button id="saveBtn" class="ghost">保存工程</button><label class="ghost file-btn">加载工程<input id="loadBtn" type="file" accept=".json,.rsl.json"></label><button id="verifyBtn" class="primary">验证电路</button></div></header>
+    <header class="topbar"><div><div class="eyebrow">INTERACTIVE DIGITAL LOGIC</div><h1>逻辑电路工作台</h1><p class="subtitle">把布尔表达式变成可以观察、验证和搬进 Minecraft 的电路。</p></div><div class="actions"><span id="statusPill" class="status-pill"><i></i> 本地工作区</span><button id="apiBtn" class="ghost">API 设置</button><button id="aiBtn" class="ghost">AI 助手</button><button id="mcBtn" class="ghost">导出到 Minecraft</button><button id="newBtn" class="ghost">新建</button><button id="saveBtn" class="ghost">保存工程</button><label class="ghost file-btn">加载工程<input id="loadBtn" type="file" accept=".json,.rsl.json"></label><button id="verifyBtn" class="primary">验证电路</button></div></header>
     <section class="workspace">
       <div class="canvas-panel">
         <div class="canvas-head">
@@ -53,6 +53,7 @@
   </main>
 </div>
 <div id="drawerBackdrop" class="drawer-backdrop"></div>
+<aside id="aiDrawer" class="drawer ai-drawer"><div class="drawer-head"><div><span class="panel-kicker">CIRCUIT COPILOT</span><h2>AI 助手</h2></div><button class="close-drawer" data-close>×</button></div><p class="drawer-copy">这里的对话会自动携带当前电路的节点和连线。适合追问某一位进位、某个门的输入，或者验证你的判断。</p><div id="aiMount"></div></aside>
 <aside id="apiDrawer" class="drawer"><div class="drawer-head"><div><span class="panel-kicker">MODEL CONNECTION</span><h2>API 设置</h2></div><button class="close-drawer" data-close>×</button></div><p class="drawer-copy">填写完整的 OpenAI 兼容聊天接口地址。密钥只保存在当前浏览器。</p><label>接口 URL<input id="apiUrl" placeholder="https://api.openai.com/v1/chat/completions"></label><label>模型名称<input id="apiModel" placeholder="gpt-4o-mini"></label><label>API Key<input id="apiKey" type="password" placeholder="sk-..."></label><div class="drawer-actions"><button id="apiSave" class="primary">保存配置</button><button id="apiTest" class="ghost">测试连接</button></div><div id="apiStatus" class="drawer-status"></div><div class="security-note">提示 · 本项目是纯前端页面，API Key 会存入 localStorage。不要在公共电脑保存生产密钥。</div></aside>
 <aside id="mcDrawer" class="drawer" aria-labelledby="mcTitle">
   <div class="drawer-head">
@@ -63,7 +64,7 @@
     <button id="mcNew" aria-pressed="true">新建存档</button>
     <button id="mcExisting" aria-pressed="false">已有存档</button>
   </div>
-  <p class="mc-copy">用拉杆切换输入，红石灯显示输出。数据包负责计算逻辑，需保留在存档中。</p>
+  <div class="mc-mode-note"><b>当前模式 · 数据包逻辑面板</b><span>拉杆和红石灯是真实方块，逻辑门由数据包中的记分板计算。它还不是物理红石线路。</span></div>
   <div id="mcPreview" hidden>
     <div class="mc-caption"><b>端口与初始电平</b><span id="mcSize"></span></div>
     <div id="mcPins"></div>
@@ -105,8 +106,8 @@
     <div id="mcStatus" class="drawer-status" role="status"></div>
   </details>
 </aside>
-<script src="simulation.js?v=world2"></script>
-<script src="minecraft-archive.js?v=world2"></script>
-<script src="minecraft-models.js?v=world2"></script>
-<script src="minecraft.js?v=world2"></script>
-<script src="app.js?v=world2"></script></body></html>
+<script src="simulation.js?v=world1"></script>
+<script src="minecraft-archive.js?v=world1"></script>
+<script src="minecraft-models.js?v=world1"></script>
+<script src="minecraft.js?v=world1"></script>
+<script src="app.js?v=world1"></script></body></html>
