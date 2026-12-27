@@ -206,3 +206,31 @@ test('export rejects missing wires, cycles and circuits beyond either size limit
   const many = Array.from({length: 32}, (_, i) => node('in' + i, 'INPUT'));
   assert.throws(() => layout(compileCircuit([...many, io[1]], [wire('in0', 'Y')])), /32/);
 });
+
+test('physical export contains real redstone blocks and no scoreboard simulator', () => {
+  const circuit = compileCircuit([node('A', 'INPUT'), node('N', 'NOT'), node('Y', 'OUTPUT')],
+    [wire('A', 'N'), wire('N', 'Y')]);
+  const plan = layout(circuit, {A: 0});
+  const files = pack(plan, false, {mode: 'physical'});
+  const path = 'data/' + plan.namespace + '/functions/';
+  const install = files[path + 'install.mcfunction'];
+  assert.match(install, /minecraft:lever\[/);
+  assert.match(install, /minecraft:redstone_torch/);
+  assert.match(install, /minecraft:redstone_lamp/);
+  assert.doesNotMatch(JSON.stringify(files), /scoreboard/);
+  assert.equal(files['data/minecraft/tags/functions/tick.json'], undefined);
+});
+
+test('physical export checks clear space before placement and protects modified blocks on undo', () => {
+  const circuit = compileCircuit([node('A', 'INPUT'), node('N', 'NOT'), node('Y', 'OUTPUT')],
+    [wire('A', 'N'), wire('N', 'Y')]);
+  const plan = layout(circuit, {A: 0});
+  const files = pack(plan, false, {mode: 'physical'});
+  const path = 'data/' + plan.namespace + '/functions/';
+  const build = files[path + 'build.mcfunction'];
+  const undo = files[path + 'undo.mcfunction'];
+  assert.match(build, /unless block ~ ~ ~ minecraft:air run data modify storage/);
+  assert.match(build, /目标区域存在方块/);
+  assert.match(undo, /unless block ~ ~ ~ minecraft:smooth_stone run data modify storage/);
+  assert.match(undo, /检测到物理红石结构被改动/);
+});
