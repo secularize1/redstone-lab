@@ -156,23 +156,26 @@ const Minecraft = (() => {
     }
     write('tick', tick.length ? tick : ['# physical redstone pack has no tick-time simulator']);
     write('build', [
-      'execute if ' + active + ' run return 0',
-      ...clearScan,
-      'execute in minecraft:overworld summon minecraft:marker ~ ~ ~ {Tags:["' + ns + '"]}',
-      'execute as @e[type=minecraft:marker,tag=' + ns + ',distance=..0.01,limit=1] at @s run ' + call('install'),
+      'execute unless data storage ' + ns + ':state active run data modify storage ' + ns + ':state clear set value 1b',
+      ...blocks.map(b => 'execute unless data storage ' + ns + ':state active unless block ' + pos(b.x, b.y, b.z) + ' minecraft:air run data remove storage ' + ns + ':state clear'),
+      'execute unless data storage ' + ns + ':state active unless data storage ' + ns + ':state clear run tellraw @s ' + json({text: '目标区域存在方块，物理红石结构已取消放置。', color: 'red'}),
+      'execute unless data storage ' + ns + ':state active if data storage ' + ns + ':state clear run summon minecraft:marker ~ ~ ~ {Tags:["' + ns + '"]}',
+      'execute unless data storage ' + ns + ':state active if data storage ' + ns + ':state clear as @e[type=minecraft:marker,tag=' + ns + ',distance=..0.01,limit=1] at @s run function ' + ns + ':install',
     ]);
     write('install', [
-      'execute if ' + active + ' run return 0',
       ...blocks.map(posBlock),
       'data modify ' + storage + 'active set value 1b',
+      'data remove ' + clearFlag,
       'tellraw @s ' + json({text: '已放置物理红石结构。此模式不依赖记分板计算。', color: 'green'}),
     ]);
     write('undo', [
-      'execute unless ' + active + ' run return 0',
-      ...intactScan,
-      ...blocks.slice().reverse().map(clearBlock),
-      'data remove ' + storage + 'active',
-      'kill @e[type=minecraft:marker,tag=' + ns + ',distance=..2]',
+      'data modify ' + intactFlag + ' set value 1b',
+      ...blocks.map(b => 'execute unless block ' + pos(b.x, b.y, b.z) + ' ' + b.id + ' run data remove ' + intactFlag),
+      'execute unless data ' + intactFlag + ' run tellraw @s ' + json({text: '检测到物理红石结构被改动，已停止撤销以保护现场。', color: 'red'}),
+      ...blocks.slice().reverse().map(b => 'execute if data ' + intactFlag + ' run ' + clearBlock(b)),
+      'execute if data ' + intactFlag + ' run data remove ' + storage + 'active',
+      'execute if data ' + intactFlag + ' run kill @e[type=minecraft:marker,tag=' + ns + ',distance=..2]',
+      'data remove ' + intactFlag,
       'tellraw @s ' + json({text: '已拆除物理红石结构。', color: 'green'}),
     ]);
     write('place', [call('build')]);
