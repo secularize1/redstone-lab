@@ -148,3 +148,19 @@ test('physical compiler emits the four-bit ripple-adder preset', () => {
   assert.equal(result.blocks.filter(b => b.id === 'minecraft:redstone_lamp').length, 5);
   assert.equal(PhysicalRedstone.validateStructure(result.blocks), true);
 });
+
+test('ripple-adder physical layout includes a framed lamp display', () => {
+  const nodes = [node('Cin', 'INPUT')], wires = [];
+  const add = (id, type) => { nodes.push(node(id, type)); };
+  const connect = (a, b, pin = 'A') => wires.push(wire(a, b, pin));
+  for (let i = 0; i < 4; i++) {
+    add('A' + i, 'INPUT'); add('B' + i, 'INPUT'); add('XOR' + i, 'XOR'); add('SUM' + i, 'XOR'); add('AND' + i + 'a', 'AND'); add('AND' + i + 'b', 'AND'); add('OR' + i, 'OR'); add('S' + i, 'OUTPUT');
+    connect('A' + i, 'XOR' + i); connect('B' + i, 'XOR' + i, 'B'); connect('A' + i, 'AND' + i + 'a'); connect('B' + i, 'AND' + i + 'a', 'B'); connect('XOR' + i, 'SUM' + i); connect(i ? 'OR' + (i - 1) : 'Cin', 'SUM' + i, 'B'); connect('XOR' + i, 'AND' + i + 'b'); connect(i ? 'OR' + (i - 1) : 'Cin', 'AND' + i + 'b', 'B'); connect('AND' + i + 'a', 'OR' + i); connect('AND' + i + 'b', 'OR' + i, 'B'); connect('SUM' + i, 'S' + i);
+  }
+  add('Cout', 'OUTPUT'); connect('OR3', 'Cout');
+  const circuit = compileCircuit(nodes, wires); const signals = Object.fromEntries(['Cin', ...Array.from({length: 4}, (_, i) => ['A' + i, 'B' + i]).flat()].map((id, i) => [id, i % 2]));
+  const result = PhysicalRedstone.compile(layout(circuit, signals));
+  assert.equal(result.display.kind, 'lamp-bar');
+  assert.equal(result.display.lampXs.length, 5);
+  assert.ok(result.blocks.some(b => b.id === 'minecraft:black_concrete'));
+});
