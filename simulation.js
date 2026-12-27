@@ -26,7 +26,7 @@ function compileCircuit(nodes, wires) {
     }
     const def = Object.hasOwn(defs, type) ? defs[type] : null;
     if (!def) issues.add(`模块 ${id} 的类型 ${type} 无法识别`);
-    steps.set(id, { id, type, def, ports: new Map(), invalid: !def });
+    steps.set(id, { id, type, name: nodes.find(n => n.id === id)?.name || id, def, ports: new Map(), invalid: !def });
   }
 
   for (const { from, to } of wires) {
@@ -102,7 +102,7 @@ function compileCircuit(nodes, wires) {
   }
 
   // Expose the same topological order to exporters without sharing the live graph.
-  const stepsInOrder = order.map(({id, type, sources}) => ({id, type, sources: sources.map(s => s.id)}));
+  const stepsInOrder = order.map(({id, type, name, sources}) => ({id, type, name, sources: sources.map(s => s.id)}));
   return { inputs, outputs, evaluate, issues: [...issues], steps: stepsInOrder };
 }
 
