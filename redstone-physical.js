@@ -288,9 +288,23 @@ const PhysicalRedstone = (() => {
     for (let z = 1; z <= 2; z++) wire(blocks, 70, z);
     for (let x = 71; x <= 76; x++) wire(blocks, x, 2);
     validateStructure(blocks);
-    return {mode: 'physical-full-adder-v1', blocks, chain: inputs.map(s => ({id: s.id, type: s.type})).concat(gates.map(s => ({id: s.id, type: s.type})), outputs.map(s => ({id: s.id, type: s.type}))) };
+    const display = addDisplayFrame(blocks, [56, 87], 2);
+    validateStructure(blocks);
+    return {mode: 'physical-full-adder-v1', blocks, chain: inputs.map(s => ({id: s.id, type: s.type})).concat(gates.map(s => ({id: s.id, type: s.type})), outputs.map(s => ({id: s.id, type: s.type}))), display };
   }
 
+
+
+  function addDisplayFrame(blocks, lampXs, z = 2) {
+    const min = Math.min(...lampXs) - 2, max = Math.max(...lampXs) + 2;
+    for (let x = min; x <= max; x++) {
+      addUnique(blocks, block(x, 0, z, 'smooth_stone'));
+      addUnique(blocks, block(x, 2, z, 'smooth_stone'));
+      addUnique(blocks, block(x, 1, z, 'black_concrete'));
+    }
+    for (const x of [min, max]) addUnique(blocks, block(x, 1, z, 'smooth_stone'));
+    return {kind: 'lamp-bar', x: min, z, width: max - min + 1, lampXs};
+  }
 
   function rippleAdder(plan) {
     const {steps, pins} = plan;
@@ -342,8 +356,9 @@ const PhysicalRedstone = (() => {
       }
       carry = cout;
     }
+    const display = addDisplayFrame(blocks, [56, 156, 256, 356, 387].map(x => x), 2);
     validateStructure(blocks);
-    return {mode: 'physical-ripple-adder-v1', blocks, chain};
+    return {mode: 'physical-ripple-adder-v1', blocks, chain, display};
   }
 
   function compile(plan) {
