@@ -235,8 +235,8 @@ const PhysicalRedstone = (() => {
     // vertical branches stay on their own sides, so A and B never cross.
     for (let z = -4; z >= -10; z--) wire(blocks, 1, z);
     for (let z = 4; z <= 10; z++) wire(blocks, 1, z);
-    for (let x = 2; x <= 21; x++) wire(blocks, x, -10);
-    for (let x = 2; x <= 21; x++) wire(blocks, x, 10);
+    signalPath(blocks, 2, -10, 21, -10);
+    signalPath(blocks, 2, 10, 21, 10);
     validateStructure(blocks);
     return {mode: 'physical-half-adder-v1', blocks, chain: inputs.map(s => ({id: s.id, type: s.type})).concat([{id: xor.id, type: 'XOR'}, {id: and.id, type: 'AND'}, {id: sum.id, type: 'OUTPUT'}, {id: carry.id, type: 'OUTPUT'}])};
   }
@@ -303,12 +303,12 @@ const PhysicalRedstone = (() => {
     for (let x = 36; x <= 47; x++) wire(blocks, x, 4);
     // S1 feeds the first input of the translated second half-adder.
     for (let z = -1; z >= -4; z--) wire(blocks, 15, z);
-    for (let x = 16; x <= 41; x++) wire(blocks, x, -4);
+    signalPath(blocks, 16, -4, 41, -4);
     // C1 and C2 feed the translated final OR gate on separate rows.
     for (let z = -1; z >= -2; z--) wire(blocks, 30, z);
-    for (let x = 31; x <= 76; x++) wire(blocks, x, -2);
+    signalPath(blocks, 31, -2, 76, -2);
     for (let z = 1; z <= 2; z++) wire(blocks, 70, z);
-    for (let x = 71; x <= 76; x++) wire(blocks, x, 2);
+    signalPath(blocks, 71, 2, 76, 2);
     validateStructure(blocks);
     validateStructure(blocks);
     return {mode: 'physical-full-adder-v1', blocks, chain: inputs.map(s => ({id: s.id, type: s.type})).concat(gates.map(s => ({id: s.id, type: s.type})), outputs.map(s => ({id: s.id, type: s.type}))) };
@@ -400,9 +400,9 @@ const PhysicalRedstone = (() => {
       if (i < 3) {
         const outX = offset + 86;
         const nextCarryX = offset + 100 + 40;
-        for (let z = 0; z <= 6; z++) wire(blocks, outX, z);
-        for (let x = outX + 1; x <= nextCarryX; x++) wire(blocks, x, 6);
-        for (let z = 4; z <= 6; z++) wire(blocks, nextCarryX, z);
+        signalPath(blocks, outX, 0, outX, 6);
+        signalPath(blocks, outX, 6, nextCarryX, 6);
+        signalPath(blocks, nextCarryX, 6, nextCarryX, 4);
       }
       carry = cout;
     }
@@ -513,7 +513,7 @@ const PhysicalRedstone = (() => {
         const targetOffset = offset + width(gate.type) + 10;
         addUnique(blocks, block(endX, 0, 1, 'smooth_stone'));
         addUnique(blocks, block(endX, 1, 1, 'redstone_wire'));
-        for (let x = endX + 1; x <= targetOffset; x++) wire(blocks, x, 1);
+        signalPath(blocks, endX, 1, targetOffset, 1);
         nextOffset = targetOffset;
       }
       previous = {...gate, value: gateValue};
