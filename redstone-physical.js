@@ -291,11 +291,68 @@ const PhysicalRedstone = (() => {
     return {mode: 'physical-full-adder-v1', blocks, chain: inputs.map(s => ({id: s.id, type: s.type})).concat(gates.map(s => ({id: s.id, type: s.type})), outputs.map(s => ({id: s.id, type: s.type}))) };
   }
 
+
+  function rippleAdder(plan) {
+    const {steps, pins} = plan;
+    const byId = new Map(steps.map(s => [s.id, s]));
+    const inputs = steps.filter(s => s.type === 'INPUT');
+    const outputs = steps.filter(s => s.type === 'OUTPUT');
+    if (inputs.length !== 9 || outputs.length !== 5 || !byId.has('Cin')) return null;
+    for (let i = 0; i < 4; i++) {
+      if (!['A' + i, 'B' + i, 'XOR' + i, 'SUM' + i, 'AND' + i + 'a', 'AND' + i + 'b', 'OR' + i, 'S' + i].every(id => byId.has(id))) return null;
+    }
+    if (!byId.has('Cout')) return null;
+    const inputValue = id => Boolean(pins.find(p => p.id === id)?.value);
+    const blocks = [], chain = [];
+    let carry = inputValue('Cin');
+    for (let i = 0; i < 4; i++) {
+      const carryId = 'CarryIn' + i;
+      const carryStep = {id: carryId, type: 'INPUT', sources: []};
+      const aId = 'A' + i, bId = 'B' + i;
+      const firstXor = byId.get('XOR' + i), firstAnd = byId.get('AND' + i + 'a');
+      const secondXor = byId.get('SUM' + i), secondAnd = byId.get('AND' + i + 'b');
+      const orGate = byId.get('OR' + i), sumOut = byId.get('S' + i);
+      const replaceCarry = g => ({...g, sources: g.sources.map(x => x === (i ? 'OR' + (i - 1) : 'Cin') ? carryId : x)});
+      const tileSteps = [
+        {id: aId, type: 'INPUT', sources: []}, {id: bId, type: 'INPUT', sources: []}, carryStep,
+        {...firstXor, sources: [...firstXor.sources]}, {...secondXor, sources: replaceCarry(secondXor).sources},
+        {...firstAnd, sources: [...firstAnd.sources]}, {...secondAnd, sources: replaceCarry(secondAnd).sources},
+        {...orGate, sources: [...orGate.sources]}, {id: sumOut.id, type: 'OUTPUT', sources: [secondXor.id]}, {id: 'CarryOut' + i, type: 'OUTPUT', sources: [orGate.id]},
+      ];
+      const a = inputValue(aId), b = inputValue(bId), s1 = a !== b, c1 = a && b;
+      const sum = s1 !== carry, c2 = s1 && carry, cout = c1 || c2;
+      const tilePins = [aId, bId, carryId].map(id => ({id, type: 'INPUT', value: id === carryId ? carry : inputValue(id), label: id})).concat([
+        {id: sumOut.id, type: 'OUTPUT', value: sum, label: sumOut.id}, {id: 'CarryOut' + i, type: 'OUTPUT', value: cout, label: 'CarryOut' + i},
+      ]);
+      const tile = fullAdder({...plan, pins: tilePins, steps: tileSteps});
+      if (!tile) return null;
+      const offset = i * 100;
+      for (const b0 of tile.blocks) {
+        if (i > 0 && b0.id === 'minecraft:lever' && b0.x === 35 && b0.z === 5) continue;
+        if (b0.id === 'minecraft:redstone_lamp' && b0.x === 87 && i < 3) continue;
+        addUnique(blocks, {...b0, x: b0.x + offset});
+      }
+      chain.push(...tile.chain.map(x => ({...x, id: x.id + '_bit' + i})));
+      if (i < 3) {
+        const outX = offset + 86;
+        const nextCarryX = offset + 100 + 40;
+        for (let z = 0; z <= 6; z++) wire(blocks, outX, z);
+        for (let x = outX + 1; x <= nextCarryX; x++) wire(blocks, x, 6);
+        for (let z = 4; z <= 6; z++) wire(blocks, nextCarryX, z);
+      }
+      carry = cout;
+    }
+    validateStructure(blocks);
+    return {mode: 'physical-ripple-adder-v1', blocks, chain};
+  }
+
   function compile(plan) {
     const {steps, pins} = plan;
     const byId = new Map(steps.map(s => [s.id, s]));
     const outputs = steps.filter(s => s.type === 'OUTPUT');
     const inputs = steps.filter(s => s.type === 'INPUT');
+    const ripple = rippleAdder(plan);
+    if (ripple) return ripple;
     const full = fullAdder(plan);
     if (full) return full;
     const half = halfAdder(plan);
@@ -367,6 +424,6 @@ const PhysicalRedstone = (() => {
     return {mode: 'physical-linear-v1', blocks, chain: chain.map(s => ({id: s.id, type: s.type}))};
   }
 
-  return {block, notGate, validateBlocks, validateStructure, compile, twoInputGate, twoInputDeMorgan, xorFourNor, halfAdder, fullAdder};
+  return {block, notGate, validateBlocks, validateStructure, compile, twoInputGate, twoInputDeMorgan, xorFourNor, halfAdder, fullAdder, rippleAdder};
 })();
 if (typeof module !== 'undefined') module.exports = PhysicalRedstone;
