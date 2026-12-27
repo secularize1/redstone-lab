@@ -551,7 +551,7 @@ let existingWorld = false, mcModel = null;
 const mcMode = byId('mcMode');
 if (mcMode) mcMode.onchange = () => {
   const physical = true;
-  byId('mcDownload').textContent = physical ? (existingWorld ? '下载物理红石数据包' : '下载物理红石存档') : (existingWorld ? '下载数据包 ZIP' : '下载存档 ZIP');
+  byId('mcDownload').textContent = physical ? (existingWorld ? '下载物理结构安装包' : '下载物理红石存档') : (existingWorld ? '下载数据包 ZIP' : '下载存档 ZIP');
   mcFeedback(physical ? '物理模式会拒绝尚未实现的拓扑，不会偷偷改用数据包模拟。' : '数据包模式会用记分板驱动面板。');
   if (typeof showMinecraft === 'function' && byId('mcDrawer').classList.contains('open')) showMinecraft(existingWorld);
 };
@@ -610,7 +610,7 @@ function showMinecraft(existing) {
   byId('mcWorldInfo').hidden = existing;
   byId('mcPackInfo').hidden = !existing;
   const physicalMode = true;
-  byId('mcDownload').textContent = physicalMode ? (existing ? '下载物理红石数据包' : '下载物理红石存档') : (existing ? '下载数据包 ZIP' : '下载存档 ZIP');
+  byId('mcDownload').textContent = physicalMode ? (existing ? '下载物理结构安装包' : '下载物理红石存档') : (existing ? '下载数据包 ZIP' : '下载存档 ZIP');
   mcFeedback('');
   try {
     const {namespace, radius, pins, steps} = Minecraft.layout(circuit, state.signals);
@@ -629,7 +629,7 @@ function showMinecraft(existing) {
           toggleInput(id);
           showMinecraft(existingWorld);
           byId('mcPins').children[index].firstChild.focus({preventScroll: true});
-          if (existingWorld) mcFeedback('初始电平已更改，数据包编号和命令已更新。请重新下载。');
+          if (existingWorld) mcFeedback('初始电平已更改，结构编号和安装命令已更新。请重新下载。');
         };
       }
       const caption = document.createElement('span');
@@ -705,7 +705,7 @@ byId('mcDownload').onclick = async () => {
     const files = Minecraft.pack(plan, !existingWorld, {mode});
     if (existingWorld) {
       download(plan.namespace + '.zip', MinecraftArchive.zip(files), 'application/zip');
-      mcFeedback(mode === 'physical' ? '已生成包含真实红石方块的物理结构数据包。它不依赖记分板计算。' : '已生成数据包。请保留 ZIP 文件名，命令与文件名中的编号对应。');
+      mcFeedback(mode === 'physical' ? '已生成物理结构安装包。安装阶段只负责放置方块，运行依靠真实红石。' : '已生成数据包。请保留 ZIP 文件名，命令与文件名中的编号对应。');
     } else {
       const name = byId('mcName').value.trim();
       const folder = 'Redstone_Lab_' + Date.now().toString(36);
