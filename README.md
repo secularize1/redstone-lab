@@ -29,7 +29,7 @@ The logic core is ready for frontend integration. It includes:
 
 ## Development
 
-Both HTML entry points use the root `app.js`, `simulation.js` and `style.css`. Serve the repository root when using a static server. Run the simulator tests with Node.js 18 or later.
+The legacy `frontend/index.html` redirects to the root workbench. Edit the root `app.js`, `simulation.js` and `style.css`. Serve the repository root when using a static server. Run the simulator tests with Node.js 18 or later.
 
 ```bash
 node --test tests/simulation.test.js

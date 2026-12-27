@@ -113,7 +113,8 @@ function render() {
   renderControls();
   refreshSignals(true);
   validate();
-  updateMetrics();
+  byId('metricNodes').textContent = state.nodes.length;
+  byId('metricWires').textContent = state.wires.length;
 }
 
 function drawWires() {
@@ -349,8 +350,12 @@ function validate() {
 }
 
 function importExpression(text){const token=/\s*(?:([A-Za-z_][A-Za-z0-9_]*)|([!~&|^()]))/g;let t=[],m,last=0;while((m=token.exec(text))){if(m.index!==last)throw Error('表达式包含无法识别的字符');t.push(m[1]||m[2]);last=token.lastIndex}if(last!==text.length)throw Error('表达式包含无法识别的字符');let i=0;function pk(){return t[i]}function take(x){if(x&&pk()!==x)throw Error('缺少 '+x);return t[i++]}function Or(){let x=Xor();while(pk()==='|'){take();x=['OR',x,Xor()]}return x}function Xor(){let x=And();while(pk()==='^'){take();x=['XOR',x,And()]}return x}function And(){let x=Unary();while(pk()==='&'){take();x=['AND',x,Unary()]}return x}function Unary(){if(pk()==='!'||pk()==='~'){take();return['NOT',Unary()]}if(pk()==='('){take();let x=Or();take(')');return x}const x=take();if(!x||!/^[A-Za-z_]/.test(x))throw Error('需要变量');return x}const tree=Or();if(i<t.length)throw Error('多余符号 '+pk());reset();const height=x=>typeof x==='string'?0:1+Math.max(height(x[1]),x[2]?height(x[2]):0);const rootHeight=height(tree);let labels=Object.create(null),leafRow=0;function emit(x,level){if(typeof x==='string'){if(!labels[x]){const id=appendNode('INPUT',45,55+leafRow*105,x);labels[x]=id;leafRow++}return labels[x]}const a=emit(x[1],level+1),b=x[2]?emit(x[2],level+1):null;const children=[a,b].filter(Boolean).map(id=>state.nodes.find(n=>n.id===id));const y=children.reduce((sum,n)=>sum+n.y,0)/children.length;const id=appendNode(x[0],45+(rootHeight-level)*210,y);if(!b)state.wires.push({from:{id:a,kind:'out',name:'Y'},to:{id,kind:'in',name:'A'}});else state.wires.push({from:{id:a,kind:'out',name:'Y'},to:{id,kind:'in',name:'A'}},{from:{id:b,kind:'out',name:'Y'},to:{id,kind:'in',name:'B'}});return id}const source=emit(tree,0),root=state.nodes.find(n=>n.id===source),out=appendNode('OUTPUT',root.x+220,root.y);state.wires.push({from:{id:source,kind:'out',name:'Y'},to:{id:out,kind:'in',name:'A'}});render()}
-function generateExpression(){const memo=new Map();function signal(id){if(memo.has(id))return memo.get(id);const n=state.nodes.find(x=>x.id===id);if(!n)throw Error('找不到节点');if(n.type==='INPUT'){memo.set(id,n.name);return n.name}const parts=defs[n.type].inputs.map(p=>{const w=state.wires.find(x=>x.to.id===id&&x.to.name===p);if(!w)throw Error(`${n.name} 的输入 ${p} 未连接`);return signal(w.from.id)});const op={NOT:'!',AND:'&',OR:'|',XOR:'^',NAND:' NAND ',NOR:' NOR '}[n.type];const text=n.type==='NOT'?`!(${parts[0]})`:`(${parts.join(` ${op} `)})`;memo.set(id,text);return text}try{const outs=state.nodes.filter(n=>n.type==='OUTPUT');if(outs.some(n=>values[n.id]==null))throw Error('部分输出未知，请查看验证信息');if(!outs.length)throw Error('没有输出端');const text=outs.map(n=>`${n.name} = ${signal(state.wires.find(w=>w.to.id===n.id)?.from.id)}`).join('\n');document.querySelector('#expression').textContent=text;document.querySelector('#status').textContent='已生成表达式'}catch(e){document.querySelector('#expression').textContent=e.message;document.querySelector('#status').textContent='表达式生成失败'}}
-function save(){const blob=new Blob([JSON.stringify({format:'redstone-lab.editor.v1',nodes:state.nodes,wires:state.wires,signals:state.signals},null,2)],{type:'application/json'});const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download='redstone-circuit.rsl.json';a.click();URL.revokeObjectURL(a.href)}
+function generateExpression(){const memo=new Map();function signal(id){if(memo.has(id))return memo.get(id);const n=state.nodes.find(x=>x.id===id);if(!n)throw Error('找不到节点');if(n.type==='INPUT'){memo.set(id,n.name);return n.name}const parts=defs[n.type].inputs.map(p=>{const w=state.wires.find(x=>x.to.id===id&&x.to.name===p);if(!w)throw Error(`${n.name} 的输入 ${p} 未连接`);return signal(w.from.id)});const op={NOT:'!',AND:'&',OR:'|',XOR:'^',NAND:' NAND ',NOR:' NOR '}[n.type];const text=n.type==='NOT'?`!(${parts[0]})`:`(${parts.join(` ${op} `)})`;memo.set(id,text);return text}try{const outs=state.nodes.filter(n=>n.type==='OUTPUT');if(outs.some(n=>values[n.id]==null))throw Error('部分输出未知，请查看验证信息');if(!outs.length)throw Error('没有输出端');const text=outs.map(n=>`${n.name} = ${signal(state.wires.find(w=>w.to.id===n.id)?.from.id)}`).join('\n');byId('expression').textContent=text;byId('status').textContent='已生成表达式'}catch(e){byId('expression').textContent=e.message;byId('status').textContent='表达式生成失败'}}
+function save() {
+  const {nodes, wires, signals} = state;
+  const project = {format: 'redstone-lab.editor.v1', nodes, wires, signals};
+  downloadText('redstone-circuit.rsl.json', JSON.stringify(project, null, 2));
+}
 
 function load(data) {
   if (data?.format !== 'redstone-lab.editor.v1' || !Array.isArray(data.nodes) || !Array.isArray(data.wires))
@@ -381,7 +386,7 @@ function reset() {
   canvasEl.scrollTo(0, 0);
 }
 function preset(name){reset();const ids={};const add=(type,x,y,label)=>{return ids[label]=appendNode(type,x,y,label)};const wire=(from,fp,to,tp)=>state.wires.push({from:{id:ids[from],kind:'out',name:fp},to:{id:ids[to],kind:'in',name:tp}});if(name==='half'){add('INPUT',35,110,'A');add('INPUT',35,250,'B');add('XOR',260,110,'XOR');add('AND',260,250,'AND');add('OUTPUT',510,110,'S');add('OUTPUT',510,250,'C');wire('A','Y','XOR','A');wire('B','Y','XOR','B');wire('A','Y','AND','A');wire('B','Y','AND','B');wire('XOR','Y','S','A');wire('AND','Y','C','A')}else if(name==='full'){add('INPUT',25,65,'A');add('INPUT',25,170,'B');add('INPUT',25,275,'Cin');add('XOR',220,65,'XOR1');add('XOR',445,65,'XOR2');add('AND',220,210,'AND1');add('AND',445,220,'AND2');add('OR',650,210,'OR');add('OUTPUT',850,65,'S');add('OUTPUT',850,210,'Cout');wire('A','Y','XOR1','A');wire('B','Y','XOR1','B');wire('A','Y','AND1','A');wire('B','Y','AND1','B');wire('XOR1','Y','XOR2','A');wire('Cin','Y','XOR2','B');wire('XOR1','Y','AND2','A');wire('Cin','Y','AND2','B');wire('XOR2','Y','S','A');wire('AND1','Y','OR','A');wire('AND2','Y','OR','B');wire('OR','Y','Cout','A')}else{add('INPUT',25,15,'Cin');for(let i=0;i<4;i++){const y=115+i*220;add('INPUT',25,y,`A${i}`);add('INPUT',25,y+100,`B${i}`);add('XOR',220,y,`XOR${i}`);add('XOR',420,y,`SUM${i}`);add('AND',220,y+110,`AND${i}a`);add('AND',420,y+110,`AND${i}b`);add('OR',620,y+110,`OR${i}`);add('OUTPUT',830,y,`S${i}`);wire(`A${i}`,'Y',`XOR${i}`,'A');wire(`B${i}`,'Y',`XOR${i}`,'B');wire(`A${i}`,'Y',`AND${i}a`,'A');wire(`B${i}`,'Y',`AND${i}a`,'B');wire(`XOR${i}`,'Y',`SUM${i}`,'A');wire(`XOR${i}`,'Y',`AND${i}b`,'A');wire(`AND${i}a`,'Y',`OR${i}`,'A');wire(`SUM${i}`,'Y',`S${i}`,'A');const carryIn=i===0?'Cin':`OR${i-1}`;wire(carryIn,'Y',`SUM${i}`,'B');wire(carryIn,'Y',`AND${i}b`,'B');wire(`AND${i}b`,'Y',`OR${i}`,'B')}add('OUTPUT',830,885,'Cout');wire('OR3','Y','Cout','A')}render()}
-for(const type of palette){const b=document.createElement('button');b.textContent=type;b.onclick=()=>addNode(type);document.querySelector('#palette').append(b)}
+for(const type of palette){const b=document.createElement('button');b.textContent=type;b.onclick=()=>addNode(type);byId('palette').append(b)}
 
 document.querySelectorAll('.preset').forEach(button => {
   button.onclick = () => preset(button.dataset.preset);
@@ -514,42 +519,41 @@ nodesEl.addEventListener('click', e => {
 render();
 
 
-function autoLayout(){if(!state.nodes.length)return;record();const level=Object.create(null);const inputs=state.nodes.filter(n=>n.type==='INPUT');inputs.forEach(n=>level[n.id]=0);for(let pass=0;pass<state.nodes.length+1;pass++)for(const n of state.nodes){if(level[n.id]!==undefined)continue;const incoming=state.wires.filter(w=>w.to.id===n.id).map(w=>level[w.from.id]).filter(x=>x!==undefined);if(incoming.length)level[n.id]=Math.max(...incoming)+1}state.nodes.forEach(n=>{if(level[n.id]===undefined)level[n.id]=0});const groups={};state.nodes.forEach(n=>(groups[level[n.id]]??=[]).push(n));Object.entries(groups).forEach(([l,group])=>{group.sort((a,b)=>a.y-b.y);const gap=Math.max(100,Math.min(150,1050/(group.length+1)));group.forEach((n,i)=>{n.x=45+Number(l)*205;n.y=35+(i+1)*gap})});render();document.querySelector('#status').textContent='画布已按信号流向整理'}
-function centerCanvas(){const xs=state.nodes.map(n=>n.x),ys=state.nodes.map(n=>n.y);if(!xs.length)return;const cx=(Math.min(...xs)+Math.max(...xs)+148)/2,cy=(Math.min(...ys)+Math.max(...ys)+90)/2;canvasEl.scrollLeft=Math.max(0,cx-canvasEl.clientWidth/2);canvasEl.scrollTop=Math.max(0,cy-canvasEl.clientHeight/2);document.querySelector('#status').textContent='已定位到电路主体'}
-function updateMetrics(){const n=document.querySelector('#metricNodes'),w=document.querySelector('#metricWires');if(n)n.textContent=state.nodes.length;if(w)w.textContent=state.wires.length}
-const drawerBackdrop=document.querySelector('#drawerBackdrop');
+function autoLayout(){if(!state.nodes.length)return;record();const level=Object.create(null);const inputs=state.nodes.filter(n=>n.type==='INPUT');inputs.forEach(n=>level[n.id]=0);for(let pass=0;pass<state.nodes.length+1;pass++)for(const n of state.nodes){if(level[n.id]!==undefined)continue;const incoming=state.wires.filter(w=>w.to.id===n.id).map(w=>level[w.from.id]).filter(x=>x!==undefined);if(incoming.length)level[n.id]=Math.max(...incoming)+1}state.nodes.forEach(n=>{if(level[n.id]===undefined)level[n.id]=0});const groups={};state.nodes.forEach(n=>(groups[level[n.id]]??=[]).push(n));Object.entries(groups).forEach(([l,group])=>{group.sort((a,b)=>a.y-b.y);const gap=Math.max(100,Math.min(150,1050/(group.length+1)));group.forEach((n,i)=>{n.x=45+Number(l)*205;n.y=35+(i+1)*gap})});render();byId('status').textContent='画布已按信号流向整理'}
+function centerCanvas(){const xs=state.nodes.map(n=>n.x),ys=state.nodes.map(n=>n.y);if(!xs.length)return;const cx=(Math.min(...xs)+Math.max(...xs)+148)/2,cy=(Math.min(...ys)+Math.max(...ys)+90)/2;canvasEl.scrollLeft=Math.max(0,cx-canvasEl.clientWidth/2);canvasEl.scrollTop=Math.max(0,cy-canvasEl.clientHeight/2);byId('status').textContent='已定位到电路主体'}
+const drawerBackdrop=byId('drawerBackdrop');
 function closeDrawers(){document.querySelectorAll('.drawer.open').forEach(x=>x.classList.remove('open'));drawerBackdrop.classList.remove('open')}
-function openDrawer(id){closeDrawers();document.querySelector('#'+id).classList.add('open');drawerBackdrop.classList.add('open')}
-document.querySelector('#layoutBtn').onclick=autoLayout;document.querySelector('#centerBtn').onclick=centerCanvas;document.querySelector('#apiBtn').onclick=()=>openDrawer('apiDrawer');document.querySelector('#mcBtn').onclick=()=>openDrawer('mcDrawer');drawerBackdrop.onclick=closeDrawers;document.querySelectorAll('[data-close]').forEach(b=>b.onclick=closeDrawers);document.addEventListener('keydown',e=>{if(e.key==='Escape')closeDrawers()});
+function openDrawer(id){closeDrawers();byId(id).classList.add('open');drawerBackdrop.classList.add('open')}
+byId('layoutBtn').onclick=autoLayout;byId('centerBtn').onclick=centerCanvas;byId('apiBtn').onclick=()=>openDrawer('apiDrawer');byId('mcBtn').onclick=()=>openDrawer('mcDrawer');drawerBackdrop.onclick=closeDrawers;document.querySelectorAll('[data-close]').forEach(b=>b.onclick=closeDrawers);document.addEventListener('keydown',e=>{if(e.key==='Escape')closeDrawers()});
 const apiDefaults={url:'https://api.openai.com/v1/chat/completions',model:'gpt-4o-mini',key:''};
 function readApi(){try{return {...apiDefaults,...JSON.parse(localStorage.getItem('redstoneLab.api')||'{}')}}catch{return apiDefaults}}
-function hydrateApi(){const c=readApi();document.querySelector('#apiUrl').value=c.url;document.querySelector('#apiModel').value=c.model;document.querySelector('#apiKey').value=c.key;}
-function saveApi(){const c={url:document.querySelector('#apiUrl').value.trim(),model:document.querySelector('#apiModel').value.trim(),key:document.querySelector('#apiKey').value.trim()};localStorage.setItem('redstoneLab.api',JSON.stringify(c));document.querySelector('#apiStatus').textContent='配置已保存在当前浏览器';document.querySelector('#aiStatus').textContent=c.key?'API 已配置':'请填写 API Key'}
-document.querySelector('#apiSave').onclick=saveApi;
-document.querySelector('#apiTest').onclick=async()=>{saveApi();const c=readApi(),out=document.querySelector('#apiStatus');if(!c.url||!c.key){out.textContent='请先填写接口 URL 和 API Key';out.style.color='#f6c85f';return}out.textContent='正在测试连接…';try{const r=await fetch(c.url,{method:'POST',headers:{'Content-Type':'application/json','Authorization':'Bearer '+c.key},body:JSON.stringify({model:c.model,messages:[{role:'user',content:'Reply with OK.'}],max_tokens:5})});if(!r.ok)throw Error('HTTP '+r.status);out.textContent='连接成功，接口返回正常';out.style.color='#72d9bf'}catch(e){out.textContent='连接失败 · '+e.message;out.style.color='#fb8c8c'}};
+function hydrateApi(){const c=readApi();byId('apiUrl').value=c.url;byId('apiModel').value=c.model;byId('apiKey').value=c.key;}
+function saveApi(){const c={url:byId('apiUrl').value.trim(),model:byId('apiModel').value.trim(),key:byId('apiKey').value.trim()};localStorage.setItem('redstoneLab.api',JSON.stringify(c));byId('apiStatus').textContent='配置已保存在当前浏览器';byId('aiStatus').textContent=c.key?'API 已配置':'请填写 API Key'}
+byId('apiSave').onclick=saveApi;
+byId('apiTest').onclick=async()=>{saveApi();const c=readApi(),out=byId('apiStatus');if(!c.url||!c.key){out.textContent='请先填写接口 URL 和 API Key';out.style.color='#f6c85f';return}out.textContent='正在测试连接…';try{const r=await fetch(c.url,{method:'POST',headers:{'Content-Type':'application/json','Authorization':'Bearer '+c.key},body:JSON.stringify({model:c.model,messages:[{role:'user',content:'Reply with OK.'}],max_tokens:5})});if(!r.ok)throw Error('HTTP '+r.status);out.textContent='连接成功，接口返回正常';out.style.color='#72d9bf'}catch(e){out.textContent='连接失败 · '+e.message;out.style.color='#fb8c8c'}};
 function circuitManifest(){return {format:'redstone-lab.minecraft.bridge.v1',generatedAt:new Date().toISOString(),world:{coordinateSystem:'canvas-pixels',unit:'1 block = 1 grid cell'},nodes:state.nodes.map(n=>({id:n.id,type:n.type,name:n.name,x:n.x,y:n.y,signal:state.signals[n.id]||0})),wires:state.wires.map(w=>({from:w.from,to:w.to}))}}
 function downloadText(name,text,type='application/json'){const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([text],{type}));a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(a.href),500)}
-function hydrateMc(){try{const c=JSON.parse(localStorage.getItem('redstoneLab.minecraft')||'{}');document.querySelector('#mcMode').value=c.mode||'export';document.querySelector('#mcUrl').value=c.url||'';document.querySelector('#mcToken').value=c.token||''}catch{}}
-function saveMc(){const c={mode:document.querySelector('#mcMode').value,url:document.querySelector('#mcUrl').value.trim(),token:document.querySelector('#mcToken').value.trim()};localStorage.setItem('redstoneLab.minecraft',JSON.stringify(c));return c}
-document.querySelector('#exportMcBtn').onclick=()=>{saveMc();downloadText('redstone-circuit.minecraft.json',JSON.stringify(circuitManifest(),null,2));document.querySelector('#mcStatus').textContent='已导出 Minecraft 桥接工程';document.querySelector('#status').textContent='已生成 Minecraft 工程'};
-document.querySelector('#copyMcBtn').onclick=async()=>{try{await navigator.clipboard.writeText(JSON.stringify(circuitManifest(),null,2));document.querySelector('#mcStatus').textContent='桥接 JSON 已复制'}catch{document.querySelector('#mcStatus').textContent='复制失败，请使用导出文件'}};
-document.querySelector('#sendMcBtn').onclick=async()=>{const c=saveMc(),out=document.querySelector('#mcStatus');if(!c.url){out.textContent='请先填写桥接 URL';out.style.color='#f6c85f';return}out.textContent='正在发送…';try{const h={'Content-Type':'application/json'};if(c.token)h.Authorization='Bearer '+c.token;const r=await fetch(c.url.replace(/\/$/,'')+'/api/circuit/import',{method:'POST',headers:h,body:JSON.stringify(circuitManifest())});if(!r.ok)throw Error('HTTP '+r.status);out.textContent='发送成功，桥接服务已接收工程';out.style.color='#72d9bf'}catch(e){out.textContent='发送失败 · '+e.message+'。可先使用导出文件';out.style.color='#fb8c8c'}};
+function hydrateMc(){try{const c=JSON.parse(localStorage.getItem('redstoneLab.minecraft')||'{}');byId('mcMode').value=c.mode||'export';byId('mcUrl').value=c.url||'';byId('mcToken').value=c.token||''}catch{}}
+function saveMc(){const c={mode:byId('mcMode').value,url:byId('mcUrl').value.trim(),token:byId('mcToken').value.trim()};localStorage.setItem('redstoneLab.minecraft',JSON.stringify(c));return c}
+byId('exportMcBtn').onclick=()=>{saveMc();downloadText('redstone-circuit.minecraft.json',JSON.stringify(circuitManifest(),null,2));byId('mcStatus').textContent='已导出 Minecraft 桥接工程';byId('status').textContent='已生成 Minecraft 工程'};
+byId('copyMcBtn').onclick=async()=>{try{await navigator.clipboard.writeText(JSON.stringify(circuitManifest(),null,2));byId('mcStatus').textContent='桥接 JSON 已复制'}catch{byId('mcStatus').textContent='复制失败，请使用导出文件'}};
+byId('sendMcBtn').onclick=async()=>{const c=saveMc(),out=byId('mcStatus');if(!c.url){out.textContent='请先填写桥接 URL';out.style.color='#f6c85f';return}out.textContent='正在发送…';try{const h={'Content-Type':'application/json'};if(c.token)h.Authorization='Bearer '+c.token;const r=await fetch(c.url.replace(/\/$/,'')+'/api/circuit/import',{method:'POST',headers:h,body:JSON.stringify(circuitManifest())});if(!r.ok)throw Error('HTTP '+r.status);out.textContent='发送成功，桥接服务已接收工程';out.style.color='#72d9bf'}catch(e){out.textContent='发送失败 · '+e.message+'。可先使用导出文件';out.style.color='#fb8c8c'}};
 function escapeHtml(text){return text.replace(/[&<>'"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;',"'":'&#39;','"':'&quot;'}[c]))}
 function renderAiMarkdown(text){let s=escapeHtml(String(text||'')).replace(/\\\[/g,'').replace(/\\\]/g,'').replace(/\\\(/g,'').replace(/\\\)/g,'').replace(/\\oplus/g,'⊕').replace(/\\land/g,'∧').replace(/\\lor/g,'∨').replace(/\\neg/g,'¬');const lines=s.split(/\r?\n/),html=[];let list=false;for(const raw of lines){const line=raw.trim();if(!line){if(list){html.push('</ul>');list=false}continue}if(/^[-*]\s+/.test(line)){if(!list){html.push('<ul>');list=true}html.push('<li>'+line.replace(/^[-*]\s+/,'').replace(/\*\*(.+?)\*\*/g,'<strong>$1</strong>')+'</li>');continue}if(list){html.push('</ul>');list=false}let x=line.replace(/^###\s+(.+)/,'<h4>$1</h4>').replace(/^##\s+(.+)/,'<h3>$1</h3>').replace(/^#\s+(.+)/,'<h3>$1</h3>').replace(/\*\*(.+?)\*\*/g,'<strong>$1</strong>').replace(/`([^`]+)`/g,'<code>$1</code>');html.push(/^<h[34]>/.test(x)?x:'<p>'+x+'</p>')}if(list)html.push('</ul>');return html.join('')}
 function extractAiText(data){const preferred=['output_text','text','content','reasoning_content','reasoning'];function walk(v,depth=0){if(depth>7||v==null)return '';if(typeof v==='string'&&v.trim())return v;if(Array.isArray(v)){for(const x of v){const t=walk(x,depth+1);if(t)return t}return ''}if(typeof v!=='object')return '';for(const k of preferred){if(k in v){const t=walk(v[k],depth+1);if(t)return t}}for(const k of ['message','choices','output','data','response','result']){if(k in v){const t=walk(v[k],depth+1);if(t)return t}}return ''}return walk(data)}
 function responseShape(data){if(!data||typeof data!=='object')return '非 JSON 响应';return Object.keys(data).join(', ')||'空对象'}
 const chatHistory=[];
-function renderChat(){const box=document.querySelector('#aiOutput');if(!chatHistory.length){box.innerHTML='<div class="chat-empty">还没有对话。可以直接提问当前电路。</div>';return}box.innerHTML=chatHistory.map(m=>`<div class="chat-message ${m.role}"><span class="chat-role">${m.role==='user'?'你':'AI'}</span><div>${m.role==='assistant'?renderAiMarkdown(m.text):escapeHtml(m.text)}</div></div>`).join('');box.scrollTop=box.scrollHeight}
-document.querySelector('#askBtn').onclick=async()=>{
-  const c=readApi(),out=document.querySelector('#aiOutput'),st=document.querySelector('#aiStatus');
+function renderChat(){const box=byId('aiOutput');if(!chatHistory.length){box.innerHTML='<div class="chat-empty">还没有对话。可以直接提问当前电路。</div>';return}box.innerHTML=chatHistory.map(m=>`<div class="chat-message ${m.role}"><span class="chat-role">${m.role==='user'?'你':'AI'}</span><div>${m.role==='assistant'?renderAiMarkdown(m.text):escapeHtml(m.text)}</div></div>`).join('');box.scrollTop=box.scrollHeight}
+byId('askBtn').onclick=async()=>{
+  const c=readApi(),st=byId('aiStatus');
   if(!c.key){st.textContent='请先打开 API 设置并保存 Key';openDrawer('apiDrawer');return}
-  const input=document.querySelector('#chatInput');
+  const input=byId('chatInput');
   const question=input?.value.trim()||'请用极简中文概括当前电路，并指出一个最值得检查的地方。';
   if(input)input.value='';
   chatHistory.push({role:'user',text:question});renderChat();st.textContent='正在询问…';
   const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),45000);
   try{
-    const expressionText=document.querySelector('#expression').textContent;
+    const expressionText=byId('expression').textContent;
     const summary=JSON.stringify({
       nodes:state.nodes.map(n=>({id:n.id,type:n.type,name:n.name,x:n.x,y:n.y,inputs:defs[n.type].inputs,outputs:defs[n.type].outputs})),
       wires:state.wires.map(w=>({from:w.from,to:w.to})),
@@ -567,21 +571,28 @@ document.querySelector('#askBtn').onclick=async()=>{
     const shortAnswer=String(answer).slice(0,900);chatHistory.push({role:'assistant',text:shortAnswer+(String(answer).length>900?'\n（内容已压缩）':'')});renderChat();st.textContent='解释完成';
   }catch(e){chatHistory.push({role:'assistant',text:e.name==='AbortError'?'请求超时，请检查接口地址或模型响应速度':e.message});renderChat();st.textContent='调用失败'}finally{clearTimeout(timer)}
 }
-document.querySelector('#chatSend').onclick=()=>{const input=document.querySelector('#chatInput');if(!input.value.trim())return;document.querySelector('#askBtn').click()};document.querySelector('#chatClear').onclick=()=>{chatHistory.length=0;renderChat();document.querySelector('#aiStatus').textContent='对话已清空'};document.querySelector('#chatInput').addEventListener('keydown',e=>{if(e.key==='Enter'&&!e.shiftKey){e.preventDefault();document.querySelector('#chatSend').click()}});
-hydrateApi();hydrateMc();updateMetrics();
+byId('chatSend').onclick=()=>{const input=byId('chatInput');if(!input.value.trim())return;byId('askBtn').click()};byId('chatClear').onclick=()=>{chatHistory.length=0;renderChat();byId('aiStatus').textContent='对话已清空'};byId('chatInput').addEventListener('keydown',e=>{if(e.key==='Enter'&&!e.shiftKey){e.preventDefault();byId('chatSend').click()}});
+hydrateApi();
+hydrateMc();
 
-
-let pan=null;
-canvasEl.addEventListener('pointerdown',e=>{if(e.button!==1||e.target.closest('.node,.port'))return;pan={pointerId:e.pointerId,x:e.clientX,y:e.clientY,left:canvasEl.scrollLeft,top:canvasEl.scrollTop};canvasEl.setPointerCapture?.(e.pointerId);canvasEl.classList.add('panning');e.preventDefault()});
-canvasEl.addEventListener('pointermove',e=>{if(!pan||pan.pointerId!==e.pointerId)return;canvasEl.scrollLeft=pan.left-(e.clientX-pan.x);canvasEl.scrollTop=pan.top-(e.clientY-pan.y);e.preventDefault()});
-function endPan(){if(!pan)return;pan=null;canvasEl.classList.remove('panning')}
-canvasEl.addEventListener('pointerup',endPan);canvasEl.addEventListener('pointercancel',endPan);
-
-
-let middlePan=null;
-function beginMiddlePan(e){if(e.button!==1||!e.target.closest('#canvas')||e.target.closest('.node,.port'))return;e.preventDefault();middlePan={x:e.clientX,y:e.clientY,left:canvasEl.scrollLeft,top:canvasEl.scrollTop};canvasEl.classList.add('panning')}
-canvasEl.addEventListener('mousedown',beginMiddlePan,{passive:false});
-window.addEventListener('mousemove',e=>{if(!middlePan)return;e.preventDefault();canvasEl.scrollLeft=middlePan.left-(e.clientX-middlePan.x);canvasEl.scrollTop=middlePan.top-(e.clientY-middlePan.y)},{passive:false});
-window.addEventListener('mouseup',e=>{if(e.button===1&&middlePan){middlePan=null;canvasEl.classList.remove('panning')}});
-window.addEventListener('auxclick',e=>{if(e.button===1&&e.target.closest('#canvas'))e.preventDefault()},{passive:false});
-window.addEventListener('mousedown',e=>{if(e.button===1&&e.target.closest('#canvas'))e.preventDefault()},{passive:false});
+// Pointer capture keeps middle-button panning active outside the canvas.
+let pan = null;
+canvasEl.addEventListener('pointerdown', e => {
+  if (e.button !== 1 || e.target.closest('.node')) return;
+  pan = {pointerId: e.pointerId, x: e.clientX + canvasEl.scrollLeft, y: e.clientY + canvasEl.scrollTop};
+  canvasEl.setPointerCapture(e.pointerId);
+  canvasEl.classList.add('panning');
+  e.preventDefault();
+});
+canvasEl.addEventListener('pointermove', e => {
+  if (pan?.pointerId !== e.pointerId) return;
+  canvasEl.scrollTo(pan.x - e.clientX, pan.y - e.clientY);
+});
+canvasEl.addEventListener('lostpointercapture', e => {
+  if (pan?.pointerId !== e.pointerId) return;
+  pan = null;
+  canvasEl.classList.remove('panning');
+});
+canvasEl.addEventListener('auxclick', e => {
+  if (e.button === 1) e.preventDefault();
+});

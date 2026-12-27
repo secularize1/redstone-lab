@@ -80,8 +80,9 @@ class _Parser:
 
 
 def expression_to_circuit(expression: str, output: str = "Y") -> Circuit:
-    tree = _Parser(_tokens(expression)).parse()
-    inputs = sorted({t for t in _tokens(expression) if t.isidentifier()})
+    tokens = _tokens(expression)
+    tree = _Parser(tokens).parse()
+    inputs = sorted({t for t in tokens if t.isidentifier()})
     circuit = Circuit(inputs, [output])
     counter = 0
 
