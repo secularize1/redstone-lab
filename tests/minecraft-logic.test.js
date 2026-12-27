@@ -246,3 +246,14 @@ test('physical pack includes an auditable block manifest', () => {
   assert.ok(manifest.blocks.some(b => b.id === 'minecraft:redstone_torch'));
   assert.equal(manifest.blocks.length, files['data/' + plan.namespace + '/functions/install.mcfunction'].split('\n').filter(x => x.startsWith('setblock ')).length);
 });
+
+test('physical world packs place the structure above the flat-world surface', () => {
+  const circuit = compileCircuit([node('A', 'INPUT'), node('N', 'NOT'), node('Y', 'OUTPUT')],
+    [wire('A', 'N'), wire('N', 'Y')]);
+  const plan = layout(circuit, {A: 0});
+  const files = pack(plan, true, {mode: 'physical'});
+  const manifest = JSON.parse(files['redstone-physical-manifest.json']);
+  assert.equal(Math.min(...manifest.blocks.map(b => b.y)), 1);
+  assert.deepEqual(JSON.parse(files['data/minecraft/tags/functions/tick.json']), {values: [plan.namespace + ':tick']});
+  assert.doesNotMatch(files['data/' + plan.namespace + '/functions/tick.mcfunction'], /scoreboard|return /);
+});
