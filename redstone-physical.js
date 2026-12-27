@@ -388,6 +388,107 @@ const PhysicalRedstone = (() => {
     return {mode: 'physical-ripple-adder-v1', blocks, chain};
   }
 
+  // Lower a serial chain of binary gates into adjacent physical gate tiles.
+  // The first gate has two levers. Every later gate keeps its second lever and
+  // receives the previous gate output through a real dust bus.
+  function serialBinaryChain(plan) {
+    const {steps, pins} = plan;
+    const byId = new Map(steps.map(s => [s.id, s]));
+    const inputs = steps.filter(s => s.type === 'INPUT');
+    const outputs = steps.filter(s => s.type === 'OUTPUT');
+    const gates = steps.filter(s => ['AND', 'OR', 'NAND', 'NOR', 'XOR'].includes(s.type));
+    if (outputs.length !== 1 || gates.length < 2 || inputs.length !== gates.length + 1 ||
+        steps.length !== inputs.length + gates.length + outputs.length) return null;
+    const output = outputs[0];
+    if (!output.sources || output.sources.length !== 1) return null;
+    const gateSet = new Set(gates);
+    const parents = new Map();
+    for (const gate of gates) {
+      if (!gate.sources || gate.sources.length !== 2) return null;
+      const gateParents = gate.sources.map(id => byId.get(id));
+      if (gateParents.some(s => !s || (!gateSet.has(s) && s.type !== 'INPUT'))) return null;
+      const upstreamGates = gateParents.filter(s => gateSet.has(s));
+      if (upstreamGates.length > 1) return null;
+      parents.set(gate, upstreamGates[0] || null);
+    }
+    const tail = byId.get(output.sources[0]);
+    if (!gateSet.has(tail)) return null;
+    const order = [];
+    let current = tail;
+    while (current) {
+      order.unshift(current);
+      current = parents.get(current) || null;
+      if (order.length > gates.length) return null;
+    }
+    if (order.length !== gates.length || parents.get(order[0]) !== null) return null;
+    for (let i = 1; i < order.length; i++) if (parents.get(order[i]) !== order[i - 1]) return null;
+    const usedInputs = [];
+    for (const gate of order) {
+      const inputSources = gate.sources.map(id => byId.get(id)).filter(s => s?.type === 'INPUT');
+      if (inputSources.length !== (gate === order[0] ? 2 : 1)) return null;
+      usedInputs.push(...inputSources);
+    }
+    if (new Set(usedInputs).size !== inputs.length) return null;
+
+    const pinValue = id => Boolean(pins.find(p => p.id === id)?.value);
+    const tileFactory = (type, a, b, out, aValue, bValue, outValue) => {
+      const base = [
+        {id: 'I1', type: 'INPUT', sources: []}, {id: 'I2', type: 'INPUT', sources: []},
+        {id: 'G', type, sources: ['I1', 'I2']}, {id: 'O', type: 'OUTPUT', sources: ['G']},
+      ];
+      const tilePins = [
+        {id: 'I1', type: 'INPUT', value: aValue, label: a},
+        {id: 'I2', type: 'INPUT', value: bValue, label: b},
+        {id: 'O', type: 'OUTPUT', value: outValue, label: out},
+      ];
+      const tilePlan = {pins: tilePins, steps: base};
+      const result = type === 'XOR' ? xorFourNor(tilePlan) : ['AND', 'NAND'].includes(type) ? twoInputDeMorgan(tilePlan, type) : twoInputGate(tilePlan, type);
+      return result;
+    };
+    const inputZ = type => type === 'XOR' ? -4 : ['AND', 'NAND'].includes(type) ? -3 : -2;
+    const outputX = type => type === 'XOR' ? 15 : type === 'OR' ? 11 : type === 'NAND' ? 14 : 7;
+    const width = type => outputX(type) + 1;
+    const blocks = [], chain = [];
+    let previous = null, nextOffset = 0;
+    for (let i = 0; i < order.length; i++) {
+      const gate = order[i];
+      const inputSteps = gate.sources.map(id => byId.get(id)).filter(s => s.type === 'INPUT');
+      const second = inputSteps[0];
+      const first = i === 0 ? inputSteps[0] : previous;
+      const aValue = i === 0 ? pinValue(first.id) : Boolean(previous.value);
+      const bValue = pinValue(second.id);
+      const gateValue = gate.type === 'AND' ? aValue && bValue : gate.type === 'OR' ? aValue || bValue : gate.type === 'NAND' ? !(aValue && bValue) : gate.type === 'NOR' ? !(aValue || bValue) : aValue !== bValue;
+      const tile = tileFactory(gate.type, first.id, second.id, gate.id, aValue, bValue, gateValue);
+      if (!tile) return null;
+      const offset = nextOffset;
+      for (const item of tile.blocks) {
+        // For every tile after the first, I1 is the incoming bus. Remove only
+        // that tile's first lever and leave its second input as a control.
+        const firstLeverZ = inputZ(gate.type) + (gate.type === 'XOR' ? 1 : 1);
+        if (i > 0 && item.id === 'minecraft:lever' && item.x === 0 && item.z === firstLeverZ) continue;
+        addUnique(blocks, {...item, x: item.x + offset});
+      }
+      if (i > 0) {
+        const entryZ = inputZ(gate.type);
+        addUnique(blocks, block(offset, 0, entryZ, 'smooth_stone'));
+        addUnique(blocks, block(offset, 1, entryZ, 'redstone_wire'));
+        for (let z = 1; z !== entryZ; z += entryZ > 1 ? 1 : -1) wire(blocks, offset, z);
+      }
+      chain.push({id: gate.id, type: gate.type});
+      if (i < order.length - 1) {
+        const endX = offset + outputX(gate.type);
+        const targetOffset = offset + width(gate.type) + 10;
+        addUnique(blocks, block(endX, 0, 1, 'smooth_stone'));
+        addUnique(blocks, block(endX, 1, 1, 'redstone_wire'));
+        for (let x = endX + 1; x <= targetOffset; x++) wire(blocks, x, 1);
+        nextOffset = targetOffset;
+      }
+      previous = {...gate, value: gateValue};
+    }
+    validateStructure(blocks);
+    return {mode: 'physical-serial-chain-v1', blocks, chain: chain.concat([{id: output.id, type: 'OUTPUT'}])};
+  }
+
   function compile(plan) {
     const {steps, pins} = plan;
     const byId = new Map(steps.map(s => [s.id, s]));
@@ -400,6 +501,8 @@ const PhysicalRedstone = (() => {
     if (full) return full;
     const half = halfAdder(plan);
     if (half) return half;
+    const serial = serialBinaryChain(plan);
+    if (serial) return serial;
     const terminal = outputs.length === 1 ? byId.get(outputs[0].sources?.[0]) : null;
     const postNot = terminal?.type === 'NOT' && terminal.sources?.length === 1;
     const gateForPost = postNot ? byId.get(terminal.sources[0]) : null;
@@ -467,6 +570,6 @@ const PhysicalRedstone = (() => {
     return {mode: 'physical-linear-v1', blocks, chain: chain.map(s => ({id: s.id, type: s.type}))};
   }
 
-  return {block, notGate, validateBlocks, validateStructure, compile, twoInputGate, twoInputDeMorgan, xorFourNor, halfAdder, fullAdder, rippleAdder};
+  return {block, notGate, validateBlocks, validateStructure, compile, twoInputGate, twoInputDeMorgan, xorFourNor, halfAdder, fullAdder, rippleAdder, serialBinaryChain};
 })();
 if (typeof module !== 'undefined') module.exports = PhysicalRedstone;
