@@ -171,3 +171,14 @@ test('physical compiler recognizes editor-generated IDs by stable node labels', 
   assert.equal(result.mode, 'physical-ripple-adder-v1');
   assert.equal(result.blocks.filter(b => b.id === 'minecraft:redstone_lamp').length, 5);
 });
+
+test('physical compiler builds a multi-level XOR chain from real gate tiles', () => {
+  const nodes = [node('A', 'INPUT'), node('B', 'INPUT'), node('C', 'INPUT'), node('G1', 'XOR'), node('G2', 'XOR'), node('Y', 'OUTPUT')];
+  const wires = [wire('A', 'G1'), wire('B', 'G1', 'B'), wire('G1', 'G2'), wire('C', 'G2', 'B'), wire('G2', 'Y')];
+  const circuit = compileCircuit(nodes, wires);
+  const result = PhysicalRedstone.compile(layout(circuit, {A: 1, B: 0, C: 1}));
+  assert.equal(result.mode, 'physical-serial-chain-v1');
+  assert.equal(result.blocks.filter(b => b.id === 'minecraft:redstone_torch').length, 8);
+  assert.equal(result.blocks.filter(b => b.id === 'minecraft:redstone_lamp').length, 2);
+  assert.equal(PhysicalRedstone.validateStructure(result.blocks), true);
+});
