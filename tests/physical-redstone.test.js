@@ -25,10 +25,10 @@ test('physical compiler accepts a verified linear INPUT-NOT-OUTPUT chain', () =>
 });
 
 test('physical compiler rejects branching circuits instead of simulating them', () => {
-  const circuit = compileCircuit([node('A', 'INPUT'), node('B', 'INPUT'), node('G', 'AND'), node('Y', 'OUTPUT')],
+  const circuit = compileCircuit([node('A', 'INPUT'), node('B', 'INPUT'), node('G', 'XOR'), node('Y', 'OUTPUT')],
     [wire('A', 'G'), wire('B', 'G', 'B'), wire('G', 'Y')]);
   const plan = layout(circuit);
-  assert.throws(() => PhysicalRedstone.compile(plan), /单线电路|一个上游|线性链路/);
+  assert.throws(() => PhysicalRedstone.compile(plan), /单线电路|一个上游|线性链路|双输入/);
 });
 
 test('physical compiler lowers a two-input OR through a torch inverter', () => {
@@ -40,4 +40,16 @@ test('physical compiler lowers a two-input OR through a torch inverter', () => {
   assert.equal(result.blocks.filter(b => b.id === 'minecraft:redstone_torch').length, 2);
   assert.ok(result.blocks.some(b => b.id === 'minecraft:redstone_lamp'));
   assert.equal(PhysicalRedstone.validateBlocks(result.blocks), true);
+});
+
+test('physical compiler lowers two-input AND and NAND with De Morgan wiring', () => {
+  for (const type of ['AND', 'NAND']) {
+    const circuit = compileCircuit([node('A', 'INPUT'), node('B', 'INPUT'), node('G', type), node('Y', 'OUTPUT')],
+      [wire('A', 'G'), wire('B', 'G', 'B'), wire('G', 'Y')]);
+    const result = PhysicalRedstone.compile(layout(circuit, {A: 1, B: 0}));
+    assert.equal(result.mode, 'physical-demorgan-v1');
+    assert.equal(result.blocks.filter(b => b.id === 'minecraft:redstone_torch').length, type === 'NAND' ? 4 : 3);
+    assert.ok(result.blocks.some(b => b.id === 'minecraft:redstone_lamp'));
+    assert.equal(PhysicalRedstone.validateBlocks(result.blocks), true);
+  }
 });
