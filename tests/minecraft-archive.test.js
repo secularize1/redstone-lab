@@ -180,4 +180,6 @@ test('physical region chunks contain a valid NBT root and chunk coordinates', as
   assert.equal(chunk.readUInt16BE(1), 0);
   assert.equal(chunk[3], 3);
   assert.equal(chunk.subarray(6, 17).toString(), 'DataVersion');
+  assert.ok(chunk.includes(Buffer.from('SkyLight')));
+  assert.ok(chunk.includes(Buffer.from('BlockLight')));
 });
