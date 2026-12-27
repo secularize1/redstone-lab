@@ -113,3 +113,17 @@ test('physical compiler emits a three-input full-adder layout', () => {
   assert.equal(result.blocks.filter(b => b.id === 'minecraft:redstone_lamp').length, 2);
   assert.equal(PhysicalRedstone.validateStructure(result.blocks), true);
 });
+
+test('physical full-adder manifests preserve all eight initial truth-table outputs', () => {
+  const nodes = [node('A', 'INPUT'), node('B', 'INPUT'), node('Cin', 'INPUT'), node('XOR1', 'XOR'), node('XOR2', 'XOR'), node('AND1', 'AND'), node('AND2', 'AND'), node('OR', 'OR'), node('S', 'OUTPUT'), node('Cout', 'OUTPUT')];
+  const wires = [wire('A', 'XOR1'), wire('B', 'XOR1', 'B'), wire('A', 'AND1'), wire('B', 'AND1', 'B'), wire('XOR1', 'XOR2'), wire('Cin', 'XOR2', 'B'), wire('XOR1', 'AND2'), wire('Cin', 'AND2', 'B'), wire('XOR2', 'S'), wire('AND1', 'OR'), wire('AND2', 'OR', 'B'), wire('OR', 'Cout')];
+  const circuit = compileCircuit(nodes, wires);
+  for (let bits = 0; bits < 8; bits++) {
+    const signals = {A: bits & 1 ? 1 : 0, B: bits & 2 ? 1 : 0, Cin: bits & 4 ? 1 : 0};
+    const result = PhysicalRedstone.compile(layout(circuit, signals));
+    const lamps = result.blocks.filter(b => b.id === 'minecraft:redstone_lamp');
+    const expected = circuit.evaluate(signals);
+    assert.equal(lamps.find(b => b.x === 56)?.properties.lit, String(Boolean(expected.S)));
+    assert.equal(lamps.find(b => b.x === 87)?.properties.lit, String(Boolean(expected.Cout)));
+  }
+});
