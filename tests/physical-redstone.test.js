@@ -212,3 +212,12 @@ test('physical compiler fans one input signal into two real branches', () => {
   assert.equal(result.blocks.filter(b => b.id === 'minecraft:lever').length, 3);
   assert.equal(PhysicalRedstone.validateStructure(result.blocks), true);
 });
+
+test('physical branch buses insert repeaters before dust loses power', () => {
+  const nodes = ['A', 'B', 'C', 'D', 'E', 'X1', 'X2', 'G2', 'G', 'Y'].map((id, i) => node(id, ['INPUT', 'INPUT', 'INPUT', 'INPUT', 'INPUT', 'XOR', 'XOR', 'AND', 'OR', 'OUTPUT'][i]));
+  const wires = [wire('A', 'X1'), wire('B', 'X1', 'B'), wire('X1', 'X2'), wire('C', 'X2', 'B'), wire('D', 'G2'), wire('E', 'G2', 'B'), wire('X2', 'G'), wire('G2', 'G', 'B'), wire('G', 'Y')];
+  const result = PhysicalRedstone.compile(layout(compileCircuit(nodes, wires), {A: 1, B: 0, C: 1, D: 0, E: 1}));
+  assert.equal(result.mode, 'physical-expression-tree-v1');
+  assert.ok(result.blocks.some(b => b.id === 'minecraft:repeater'));
+  assert.equal(PhysicalRedstone.validateStructure(result.blocks), true);
+});
