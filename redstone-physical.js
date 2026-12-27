@@ -60,6 +60,28 @@ const PhysicalRedstone = (() => {
     addUnique(blocks, block(x, 0, z, 'smooth_stone'));
     addUnique(blocks, block(x, 1, z, 'redstone_wire'));
   }
+
+  function repeater(blocks, x, z, facing) {
+    addUnique(blocks, block(x, 0, z, 'smooth_stone'));
+    addUnique(blocks, block(x, 1, z, 'repeater', {facing, delay: '1', locked: 'false', powered: 'false'}));
+  }
+  // Route an axis-aligned signal and refresh it before redstone dust reaches
+  // its 15-block strength limit. The final cell remains dust so it can feed a
+  // gate input port or branch again.
+  function signalPath(blocks, x1, z1, x2, z2) {
+    const walk = (a, b, fixed, horizontal) => {
+      const step = a <= b ? 1 : -1, length = Math.abs(b - a);
+      for (let i = 0; i <= length; i++) {
+        const value = a + i * step, x = horizontal ? value : fixed, z = horizontal ? fixed : value;
+        const atEnd = i === length;
+        const refresh = i > 0 && !atEnd && i % 14 === 0;
+        if (refresh) repeater(blocks, x, z, horizontal ? (step > 0 ? 'east' : 'west') : (step > 0 ? 'south' : 'north'));
+        else wire(blocks, x, z);
+      }
+    };
+    if (x1 !== x2) walk(x1, x2, z1, true);
+    if (z1 !== z2) walk(z1, z2, x2, false);
+  }
   function twoInputGate(plan, type) {
     const {steps, pins} = plan;
     const inputs = steps.filter(s => s.type === 'INPUT');
@@ -613,9 +635,8 @@ const PhysicalRedstone = (() => {
         const routeZ = child.z + 1;
         addUnique(blocks, block(child.x, 0, routeZ, 'smooth_stone'));
         addUnique(blocks, block(child.x, 1, routeZ, 'redstone_wire'));
-        for (let x = child.x + 1; x <= parentX; x++) wire(blocks, x, routeZ);
-        for (let z = routeZ + (targetZ > routeZ ? 1 : -1); z !== targetZ; z += targetZ > routeZ ? 1 : -1) wire(blocks, parentX, z);
-        wire(blocks, parentX, targetZ);
+        signalPath(blocks, child.x, routeZ, parentX, routeZ);
+        signalPath(blocks, parentX, routeZ, parentX, targetZ);
       });
       chain.push({id: step.id, type: step.type});
       const result = {x: parentX + outputX(step.type), z: centerZ, width: parentX + gateWidth(step.type) - baseX, value: outValue};
