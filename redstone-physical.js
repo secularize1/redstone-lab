@@ -185,11 +185,44 @@ const PhysicalRedstone = (() => {
     return {...result, mode: result.mode.replace('-v1', '-postnot-v1'), blocks};
   }
 
+
+  function halfAdder(plan) {
+    const {steps, pins} = plan;
+    const inputs = steps.filter(s => s.type === 'INPUT');
+    const xor = steps.find(s => s.type === 'XOR');
+    const and = steps.find(s => s.type === 'AND');
+    const outputs = steps.filter(s => s.type === 'OUTPUT');
+    if (inputs.length !== 2 || !xor || !and || outputs.length !== 2 || steps.length !== 6) return null;
+    const outputFor = gate => outputs.find(o => o.sources?.[0] === gate.id);
+    const sum = outputFor(xor), carry = outputFor(and);
+    if (!sum || !carry || xor.sources?.length !== 2 || and.sources?.length !== 2 ||
+        !xor.sources.every(id => inputs.some(i => i.id === id)) || !and.sources.every(id => inputs.some(i => i.id === id))) return null;
+    const sub = gate => { const out = outputFor(gate); return {...plan, pins: [...pins.filter(p => p.type === 'INPUT'), pins.find(p => p.id === out.id)], steps: [
+      ...inputs.map(i => ({...i})), {...gate, sources: [...gate.sources]}, {...out, sources: [gate.id]}
+    ]}; };
+    const xorLayout = xorFourNor(sub(xor));
+    const andLayout = twoInputDeMorgan(sub(and), "AND");
+    if (!xorLayout || !andLayout) return null;
+    const blocks = [...xorLayout.blocks];
+    for (const b of andLayout.blocks) {
+      const z = b.z + 12;
+      if (b.id === 'minecraft:lever') continue;
+      addUnique(blocks, {...b, z});
+    }
+    // Branch the two shared input buses down to the translated AND network.
+    for (let z = -4; z <= 9; z++) wire(blocks, 1, z);
+    for (let z = 4; z <= 15; z++) wire(blocks, 1, z);
+    validateStructure(blocks);
+    return {mode: 'physical-half-adder-v1', blocks, chain: inputs.map(s => ({id: s.id, type: s.type})).concat([{id: xor.id, type: 'XOR'}, {id: and.id, type: 'AND'}, {id: sum.id, type: 'OUTPUT'}, {id: carry.id, type: 'OUTPUT'}])};
+  }
+
   function compile(plan) {
     const {steps, pins} = plan;
     const byId = new Map(steps.map(s => [s.id, s]));
     const outputs = steps.filter(s => s.type === 'OUTPUT');
     const inputs = steps.filter(s => s.type === 'INPUT');
+    const half = halfAdder(plan);
+    if (half) return half;
     const terminal = outputs.length === 1 ? byId.get(outputs[0].sources?.[0]) : null;
     const postNot = terminal?.type === 'NOT' && terminal.sources?.length === 1;
     const gateForPost = postNot ? byId.get(terminal.sources[0]) : null;
@@ -257,6 +290,6 @@ const PhysicalRedstone = (() => {
     return {mode: 'physical-linear-v1', blocks, chain: chain.map(s => ({id: s.id, type: s.type}))};
   }
 
-  return {block, notGate, validateBlocks, validateStructure, compile, twoInputGate, twoInputDeMorgan, xorFourNor};
+  return {block, notGate, validateBlocks, validateStructure, compile, twoInputGate, twoInputDeMorgan, xorFourNor, halfAdder};
 })();
 if (typeof module !== 'undefined') module.exports = PhysicalRedstone;
