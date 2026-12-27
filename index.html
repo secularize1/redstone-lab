@@ -1,4 +1,4 @@
-<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Redstone Lab · Logic Workbench</title><link rel="stylesheet" href="style.css?v=world1"></head><body>
+<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Redstone Lab · Logic Workbench</title><link rel="stylesheet" href="style.css?v=world7"></head><body>
 <div class="app">
   <aside class="sidebar">
     <div class="brand"><span class="brand-mark">⌁</span><div><b>REDSTONE LAB</b><small>logic workbench</small></div></div>
@@ -64,7 +64,7 @@
     <button id="mcNew" aria-pressed="true">新建存档</button>
     <button id="mcExisting" aria-pressed="false">已有存档</button>
   </div>
-  <div class="mc-mode-note"><b>当前模式 · 数据包逻辑面板</b><span>拉杆和红石灯是真实方块，逻辑门由数据包中的记分板计算。它还不是物理红石线路。</span></div>
+  <div class="mc-mode-note"><b>导出模式</b><span>选择是否把逻辑编译成真实红石方块。物理模式首版支持单输入、任意串联非门、单输出。</span><label class="mc-mode-select">模式<select id="mcMode"><option value="datapack">数据包逻辑面板</option><option value="physical">物理红石结构（线性首版）</option></select></label></div>
   <div id="mcPreview" hidden>
     <div class="mc-caption"><b>端口与初始电平</b><span id="mcSize"></span></div>
     <div id="mcPins"></div>
@@ -106,8 +106,9 @@
     <div id="mcStatus" class="drawer-status" role="status"></div>
   </details>
 </aside>
-<script src="simulation.js?v=world1"></script>
-<script src="minecraft-archive.js?v=world1"></script>
-<script src="minecraft-models.js?v=world1"></script>
-<script src="minecraft.js?v=world1"></script>
-<script src="app.js?v=world1"></script></body></html>
+<script src="simulation.js?v=world7"></script>
+<script src="minecraft-archive.js?v=world7"></script>
+<script src="redstone-physical.js?v=world7"></script>
+<script src="minecraft-models.js?v=world7"></script>
+<script src="minecraft.js?v=world7"></script>
+<script src="app.js?v=world7"></script></body></html>
