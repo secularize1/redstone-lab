@@ -191,3 +191,15 @@ test('physical compiler supports a NOT tile inside a longer serial chain', () =>
   assert.equal(result.mode, 'physical-serial-chain-v1');
   assert.equal(PhysicalRedstone.validateStructure(result.blocks), true);
 });
+
+test('physical compiler builds a branched expression tree with real interconnects', () => {
+  const nodes = ['A', 'B', 'C', 'D'].map(id => node(id, 'INPUT'));
+  nodes.push(node('G1', 'AND'), node('G2', 'AND'), node('G3', 'OR'), node('Y', 'OUTPUT'));
+  const wires = [wire('A', 'G1'), wire('B', 'G1', 'B'), wire('C', 'G2'), wire('D', 'G2', 'B'), wire('G1', 'G3'), wire('G2', 'G3', 'B'), wire('G3', 'Y')];
+  const circuit = compileCircuit(nodes, wires);
+  const result = PhysicalRedstone.compile(layout(circuit, {A: 1, B: 1, C: 0, D: 1}));
+  assert.equal(result.mode, 'physical-expression-tree-v1');
+  assert.equal(result.blocks.filter(b => b.id === 'minecraft:lever').length, 4);
+  assert.equal(result.blocks.filter(b => b.id === 'minecraft:redstone_lamp').length, 3);
+  assert.equal(PhysicalRedstone.validateStructure(result.blocks), true);
+});
