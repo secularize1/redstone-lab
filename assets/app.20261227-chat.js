@@ -54,8 +54,36 @@ function escapeHtml(text){return text.replace(/[&<>'"]/g,c=>({'&':'&amp;','<':'&
 function renderAiMarkdown(text){let s=escapeHtml(String(text||'')).replace(/\\\[/g,'').replace(/\\\]/g,'').replace(/\\\(/g,'').replace(/\\\)/g,'').replace(/\\oplus/g,'⊕').replace(/\\land/g,'∧').replace(/\\lor/g,'∨').replace(/\\neg/g,'¬');const lines=s.split(/\r?\n/),html=[];let list=false;for(const raw of lines){const line=raw.trim();if(!line){if(list){html.push('</ul>');list=false}continue}if(/^[-*]\s+/.test(line)){if(!list){html.push('<ul>');list=true}html.push('<li>'+line.replace(/^[-*]\s+/,'').replace(/\*\*(.+?)\*\*/g,'<strong>$1</strong>')+'</li>');continue}if(list){html.push('</ul>');list=false}let x=line.replace(/^###\s+(.+)/,'<h4>$1</h4>').replace(/^##\s+(.+)/,'<h3>$1</h3>').replace(/^#\s+(.+)/,'<h3>$1</h3>').replace(/\*\*(.+?)\*\*/g,'<strong>$1</strong>').replace(/`([^`]+)`/g,'<code>$1</code>');html.push(/^<h[34]>/.test(x)?x:'<p>'+x+'</p>')}if(list)html.push('</ul>');return html.join('')}
 function extractAiText(data){const preferred=['output_text','text','content','reasoning_content','reasoning'];function walk(v,depth=0){if(depth>7||v==null)return '';if(typeof v==='string'&&v.trim())return v;if(Array.isArray(v)){for(const x of v){const t=walk(x,depth+1);if(t)return t}return ''}if(typeof v!=='object')return '';for(const k of preferred){if(k in v){const t=walk(v[k],depth+1);if(t)return t}}for(const k of ['message','choices','output','data','response','result']){if(k in v){const t=walk(v[k],depth+1);if(t)return t}}return ''}return walk(data)}
 function responseShape(data){if(!data||typeof data!=='object')return '非 JSON 响应';return Object.keys(data).join(', ')||'空对象'}
-document.querySelector('#askBtn').onclick=async()=>{const c=readApi(),out=document.querySelector('#aiOutput'),st=document.querySelector('#aiStatus');if(!c.key){st.textContent='请先打开 API 设置并保存 Key';openDrawer('apiDrawer');return}st.textContent='正在询问…';out.innerHTML='';const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),45000);try{const expressionText=document.querySelector('#expression').textContent;const summary=JSON.stringify({nodes:state.nodes.map(n=>({id:n.id,type:n.type,name:n.name,x:n.x,y:n.y,inputs:defs[n.type].inputs,outputs:defs[n.type].outputs})),wires:state.wires.map(w=>({from:w.from,to:w.to})),expression:expressionText==='尚未生成表达式'?'未生成，请根据 nodes 和 wires 判断':expressionText});const question=document.querySelector('#chatInput')?.value.trim()||'请用极简中文概括当前电路，并指出一个最值得检查的地方。';const prompt='用户问题：'+question+'\n请严格根据下面的 nodes 和 wires 回答。不要逐个复述节点、编号、坐标或每条连线。除非用户要求，否则总长度不超过 220 个中文字符。不要输出 JSON 或 LaTeX。电路数据如下：'+summary;const isResponses=/\/responses(?:\?|$)/i.test(c.url);const payload=isResponses?{model:c.model,input:[{role:'user',content:[{type:'input_text',text:'你是数字电路辅导员。用极简中文回答，不要逐节点展开。'+prompt}]}],max_output_tokens:420}:{model:c.model,messages:[{role:'system',content:'你是数字电路辅导员。用极简中文回答，不要逐节点展开。'},{role:'user',content:prompt}],temperature:.1,max_tokens:420,stream:false};const r=await fetch(c.url,{method:'POST',signal:controller.signal,headers:{'Content-Type':'application/json','Authorization':'Bearer '+c.key},body:JSON.stringify(payload)});const body=await r.text();let d;try{d=JSON.parse(body)}catch{d={raw:body}}if(!r.ok)throw Error('HTTP '+r.status+' · '+(d.error?.message||d.message||body.slice(0,240)));const answer=extractAiText(d)||d.raw;if(!answer)throw Error('接口返回成功，但没有找到文本内容。响应字段：'+responseShape(d)+'。请检查模型是否返回了 choices、output_text 或 content');const shortAnswer=String(answer).slice(0,900);out.innerHTML=renderAiMarkdown(shortAnswer+(String(answer).length>900?'\n（内容已压缩）':''));st.textContent='解释完成'}catch(e){st.textContent='调用失败';out.innerHTML='<p class="ai-error">'+escapeHtml(e.name==='AbortError'?'请求超时，请检查接口地址或模型响应速度':e.message)+'</p>'}finally{clearTimeout(timer)}}
-document.querySelector('#chatSend').onclick=()=>{const input=document.querySelector('#chatInput');if(!input.value.trim())return;document.querySelector('#askBtn').click()};document.querySelector('#chatInput').addEventListener('keydown',e=>{if(e.key==='Enter'&&!e.shiftKey){e.preventDefault();document.querySelector('#chatSend').click()}});
+const chatHistory=[];
+function renderChat(){const box=document.querySelector('#aiOutput');if(!chatHistory.length){box.innerHTML='<div class="chat-empty">还没有对话。可以直接提问当前电路。</div>';return}box.innerHTML=chatHistory.map(m=>`<div class="chat-message ${m.role}"><span class="chat-role">${m.role==='user'?'你':'AI'}</span><div>${m.role==='assistant'?renderAiMarkdown(m.text):escapeHtml(m.text)}</div></div>`).join('');box.scrollTop=box.scrollHeight}
+document.querySelector('#askBtn').onclick=async()=>{
+  const c=readApi(),out=document.querySelector('#aiOutput'),st=document.querySelector('#aiStatus');
+  if(!c.key){st.textContent='请先打开 API 设置并保存 Key';openDrawer('apiDrawer');return}
+  const input=document.querySelector('#chatInput');
+  const question=input?.value.trim()||'请用极简中文概括当前电路，并指出一个最值得检查的地方。';
+  if(input)input.value='';
+  chatHistory.push({role:'user',text:question});renderChat();st.textContent='正在询问…';
+  const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),45000);
+  try{
+    const expressionText=document.querySelector('#expression').textContent;
+    const summary=JSON.stringify({
+      nodes:state.nodes.map(n=>({id:n.id,type:n.type,name:n.name,x:n.x,y:n.y,inputs:defs[n.type].inputs,outputs:defs[n.type].outputs})),
+      wires:state.wires.map(w=>({from:w.from,to:w.to})),
+      expression:expressionText==='尚未生成表达式'?'未生成，请根据 nodes 和 wires 判断':expressionText
+    });
+    const prior=chatHistory.slice(-7,-1).map(m=>(m.role==='user'?'用户':'助手')+'：'+m.text).join('\n');
+    const prompt='用户问题：'+question+(prior?'\n之前对话：\n'+prior:'')+'\n请严格根据下面的 nodes 和 wires 回答。不要逐个复述节点、编号、坐标或每条连线。除非用户要求，否则总长度不超过 220 个中文字符。不要输出 JSON 或 LaTeX。电路数据如下：'+summary;
+    const isResponses=/\/responses(?:\?|$)/i.test(c.url);
+    const payload=isResponses?{model:c.model,input:[{role:'user',content:[{type:'input_text',text:'你是数字电路辅导员。用极简中文回答，不要逐节点展开。'+prompt}]}],max_output_tokens:420}:{model:c.model,messages:[{role:'system',content:'你是数字电路辅导员。用极简中文回答，不要逐节点展开。'},{role:'user',content:prompt}],temperature:.1,max_tokens:420,stream:false};
+    const r=await fetch(c.url,{method:'POST',signal:controller.signal,headers:{'Content-Type':'application/json','Authorization':'Bearer '+c.key},body:JSON.stringify(payload)});
+    const body=await r.text();let d;try{d=JSON.parse(body)}catch{d={raw:body}}
+    if(!r.ok)throw Error('HTTP '+r.status+' · '+(d.error?.message||d.message||body.slice(0,240)));
+    const answer=extractAiText(d)||d.raw;
+    if(!answer)throw Error('接口返回成功，但没有找到文本内容。响应字段：'+responseShape(d)+'。请检查模型是否返回了 choices、output_text 或 content');
+    const shortAnswer=String(answer).slice(0,900);chatHistory.push({role:'assistant',text:shortAnswer+(String(answer).length>900?'\n（内容已压缩）':'')});renderChat();st.textContent='解释完成';
+  }catch(e){chatHistory.push({role:'assistant',text:e.name==='AbortError'?'请求超时，请检查接口地址或模型响应速度':e.message});renderChat();st.textContent='调用失败'}finally{clearTimeout(timer)}
+}
+document.querySelector('#chatSend').onclick=()=>{const input=document.querySelector('#chatInput');if(!input.value.trim())return;document.querySelector('#askBtn').click()};document.querySelector('#chatClear').onclick=()=>{chatHistory.length=0;renderChat();document.querySelector('#aiStatus').textContent='对话已清空'};document.querySelector('#chatInput').addEventListener('keydown',e=>{if(e.key==='Enter'&&!e.shiftKey){e.preventDefault();document.querySelector('#chatSend').click()}});
 hydrateApi();hydrateMc();updateMetrics();
 
 
