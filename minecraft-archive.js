@@ -224,6 +224,7 @@ const MinecraftArchive = (() => {
   const nlong = value => ({__nbt: true, type: 4, value: BigInt(value)});
   const nlist = (itemType, value) => ({__nbt: true, type: 9, itemType, value});
   const nlongArray = value => ({__nbt: true, type: 12, value});
+  const nbyteArray = value => ({__nbt: true, type: 7, value});
 
   function packedValues(values, bits) {
     const words = Array(Math.ceil(values.length * bits / 64)).fill(0n);
@@ -277,7 +278,10 @@ const MinecraftArchive = (() => {
         const indices = values.map(v => paletteIds.indexOf(v));
         const blockStates = {palette: nlist(10, palette)};
         if (paletteIds.length > 1) blockStates.data = nlongArray(packedValues(indices, Math.max(4, Math.ceil(Math.log2(paletteIds.length)))));
-        sections.push({Y: nbyte(sy), block_states: blockStates, biomes: {palette: nlist(8, ['minecraft:plains'])}});
+        // Explicit light arrays keep prebuilt chunks bright before Minecraft's
+        // lighting engine has a chance to relight them.
+        const skyLight = new Array(2048).fill(255), blockLight = new Array(2048).fill(0);
+        sections.push({Y: nbyte(sy), block_states: blockStates, biomes: {palette: nlist(8, ['minecraft:plains'])}, BlockLight: nbyteArray(blockLight), SkyLight: nbyteArray(skyLight)});
       }
       const heights = Array(256).fill(64 + 64);
       for (const b of chunk.placed.values()) { const i = (local16(b.z) << 4) | local16(b.x); heights[i] = Math.max(heights[i], b.y + 1 + 64); }
