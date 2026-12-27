@@ -217,6 +217,10 @@ test('physical export contains real redstone blocks and no scoreboard simulator'
   assert.match(install, /minecraft:lever\[/);
   assert.match(install, /minecraft:redstone_torch/);
   assert.match(install, /minecraft:redstone_lamp/);
+  const manifest = JSON.parse(files['redstone-physical-manifest.json']);
+  const wireBlock = manifest.blocks.find(b => b.id === 'minecraft:redstone_wire');
+  assert.ok(wireBlock);
+  assert.ok(Object.values(wireBlock.properties).includes('side'));
   assert.doesNotMatch(JSON.stringify(files), /scoreboard/);
   assert.equal(files['data/minecraft/tags/functions/tick.json'], undefined);
 });
