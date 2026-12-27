@@ -193,6 +193,115 @@ const MinecraftArchive = (() => {
     return Uint8Array.from(bytes);
   }
 
+  // Minimal Java Anvil writer used for physical worlds. It writes complete
+  // chunks around the generated circuit, so the redstone blocks exist before
+  // any datapack tick runs.
+  function nbtTyped(root) {
+    const bytes = [];
+    const u8 = n => bytes.push(n & 255);
+    const i32 = n => { const v = Number(n) | 0; u8(v >>> 24); u8(v >>> 16); u8(v >>> 8); u8(v); };
+    const text = s => { const data = utf8.encode(String(s)); if (data.length > 65535) throw Error('NBT 字符串过长'); u8(data.length >>> 8); u8(data.length); for (const b of data) u8(b); };
+    const kind = value => value && value.__nbt ? value.type : typeof value === 'string' ? 8 : typeof value === 'number' ? 3 : Array.isArray(value) ? 9 : 10;
+    const payload = (type, value) => {
+      if (value && value.__nbt) { type = value.type; value = value.value; }
+      if (type === 1) u8(value);
+      else if (type === 2) { u8(value >>> 8); u8(value); }
+      else if (type === 3) i32(value);
+      else if (type === 4) { let v = BigInt(value); for (let i = 7; i >= 0; i--) u8(Number((v >> BigInt(i * 8)) & 255n)); }
+      else if (type === 5 || type === 6) { const view = new DataView(new ArrayBuffer(type === 5 ? 4 : 8)); if (type === 5) view.setFloat32(0, value); else view.setFloat64(0, value); for (let i = view.byteLength - 1; i >= 0; i--) u8(view.getUint8(i)); }
+      else if (type === 8) text(value);
+      else if (type === 7) { i32(value.length); for (const x of value) u8(x); }
+      else if (type === 11) { i32(value.length); for (const x of value) i32(x); }
+      else if (type === 12) { i32(value.length); for (const x of value) { let v = BigInt(x); for (let i = 7; i >= 0; i--) u8(Number((v >> BigInt(i * 8)) & 255n)); } }
+      else if (type === 9) { const list = value.value ?? value; const child = value.itemType ?? (list.length ? kind(list[0]) : 0); u8(child); i32(list.length); for (const x of list) payload(child, x); }
+      else { for (const [key, item] of Object.entries(value)) { const child = kind(item); text(key); payload(child, item); } u8(0); }
+    };
+    const rootType = kind(root); u8(rootType); u8(0); u8(0); payload(rootType, root);
+    return Uint8Array.from(bytes);
+  }
+  const nbyte = value => ({__nbt: true, type: 1, value});
+  const nint = value => ({__nbt: true, type: 3, value});
+  const nlong = value => ({__nbt: true, type: 4, value: BigInt(value)});
+  const nlist = (itemType, value) => ({__nbt: true, type: 9, itemType, value});
+  const nlongArray = value => ({__nbt: true, type: 12, value});
+
+  function packedValues(values, bits) {
+    const words = Array(Math.ceil(values.length * bits / 64)).fill(0n);
+    const mask = (1n << BigInt(bits)) - 1n;
+    values.forEach((value, i) => {
+      const bit = i * bits, word = Math.floor(bit / 64), shift = bit % 64;
+      words[word] |= (BigInt(value) & mask) << BigInt(shift);
+      if (shift + bits > 64) words[word + 1] |= (BigInt(value) & mask) >> BigInt(64 - shift);
+    });
+    return words;
+  }
+
+  async function physicalRegions(manifest, spawnX, spawnZ) {
+    const byRegion = new Map();
+    const blocks = manifest?.blocks || [];
+    // The new-world tick source is positioned at (spawnX + 0.5, 64, spawnZ + 4.5).
+    // Keep direct region blocks at that same origin so prebuilt detection and
+    // the optional installer address identical coordinates.
+    const absolute = blocks.map(b => ({...b, x: b.x + spawnX, y: b.y + 64, z: b.z + spawnZ + 4}));
+    const floor16 = n => Math.floor(n / 16), local16 = n => ((n % 16) + 16) % 16;
+    for (const b of absolute) {
+      const cx = floor16(b.x), cz = floor16(b.z), key = cx + ',' + cz;
+      if (!byRegion.has(key)) byRegion.set(key, new Map());
+      byRegion.get(key).set(b.x + ',' + b.y + ',' + b.z, b);
+    }
+    const chunks = new Map();
+    for (const [key, placed] of byRegion) {
+      const [cx, cz] = key.split(',').map(Number);
+      const chunkKey = cx + ',' + cz;
+      chunks.set(chunkKey, {cx, cz, placed});
+    }
+    // Include every chunk covered by the structure. Empty neighboring chunks
+    // are left to the flat generator and need no region entry.
+    const regionGroups = new Map();
+    for (const chunk of chunks.values()) {
+      const rx = Math.floor(chunk.cx / 32), rz = Math.floor(chunk.cz / 32), key = rx + ',' + rz;
+      if (!regionGroups.has(key)) regionGroups.set(key, []);
+      regionGroups.get(key).push(chunk);
+    }
+    const compressed = async raw => new Uint8Array(await new Response(new Blob([raw]).stream().pipeThrough(new CompressionStream('deflate'))).arrayBuffer());
+    const state = (id, properties = {}) => ({Name: id, ...(Object.keys(properties).length ? {Properties: Object.fromEntries(Object.entries(properties).map(([k, v]) => [k, String(v)]))} : {})});
+    const terrain = y => y === -64 ? 'minecraft:bedrock' : y < 61 ? 'minecraft:stone' : y < 63 ? 'minecraft:dirt' : y === 63 ? 'minecraft:grass_block' : 'minecraft:air';
+    const chunkNbt = chunk => {
+      const sections = [];
+      for (let sy = -4; sy <= 4; sy++) {
+        const values = Array(4096).fill(null);
+        for (let ly = 0; ly < 16; ly++) for (let lz = 0; lz < 16; lz++) for (let lx = 0; lx < 16; lx++) values[(ly << 8) | (lz << 4) | lx] = terrain(sy * 16 + ly);
+        for (const b of chunk.placed.values()) if (Math.floor(b.y / 16) === sy) values[((b.y & 15) << 8) | (local16(b.z) << 4) | local16(b.x)] = b.id;
+        const paletteIds = [...new Set(values)];
+        const palette = paletteIds.map(id => state(id, values.find(v => v === id) === undefined ? {} : (chunk.placed.values().find(b => b.id === id)?.properties || {})));
+        const indices = values.map(v => paletteIds.indexOf(v));
+        const blockStates = {palette: nlist(10, palette)};
+        if (paletteIds.length > 1) blockStates.data = nlongArray(packedValues(indices, Math.max(4, Math.ceil(Math.log2(paletteIds.length)))));
+        sections.push({Y: nbyte(sy), block_states: blockStates, biomes: {palette: nlist(8, ['minecraft:plains'])}});
+      }
+      const heights = Array(256).fill(64 + 64);
+      for (const b of chunk.placed.values()) { const i = (local16(b.z) << 4) | local16(b.x); heights[i] = Math.max(heights[i], b.y + 1 + 64); }
+      const heightData = packedValues(heights, 9);
+      return {DataVersion: nint(3465), xPos: nint(chunk.cx), zPos: nint(chunk.cz), yPos: nint(-4), Status: 'full', LastUpdate: nlong(0), InhabitedTime: nlong(0), isLightOn: nbyte(1), sections: nlist(10, sections), block_entities: nlist(10, []), Heightmaps: {MOTION_BLOCKING: nlongArray(heightData), WORLD_SURFACE: nlongArray(heightData)}, structures: {starts: {}, References: {}}};
+    };
+    const outputs = {};
+    for (const [regionKey, regionChunks] of regionGroups) {
+      const [rx, rz] = regionKey.split(',').map(Number), header = new Uint8Array(8192), view = new DataView(header.buffer), payloads = [];
+      let sector = 2;
+      for (const chunk of regionChunks) {
+        const raw = nbtTyped(chunkNbt(chunk)), data = await compressed(raw), body = new Uint8Array(4 + 1 + data.length);
+        new DataView(body.buffer).setUint32(0, data.length + 1, false); body[4] = 2; body.set(data, 5);
+        const count = Math.ceil(body.length / 4096); if (count > 255) throw Error('红石结构区块压缩数据过大');
+        const localX = ((chunk.cx % 32) + 32) % 32, localZ = ((chunk.cz % 32) + 32) % 32, index = localX + localZ * 32;
+        view.setUint8(index * 4, (sector >>> 16) & 255); view.setUint8(index * 4 + 1, (sector >>> 8) & 255); view.setUint8(index * 4 + 2, sector & 255); view.setUint8(index * 4 + 3, count);
+        const padded = new Uint8Array(count * 4096); padded.set(body); payloads.push(padded); sector += count;
+      }
+      const file = new Uint8Array(sector * 4096); file.set(header); let offset = 8192; for (const payload of payloads) { file.set(payload, offset); offset += payload.length; }
+      outputs['region/r.' + rx + '.' + rz + '.mca'] = file;
+    }
+    return outputs;
+  }
+
   function dimensions() {
     const flat = {
       biome: 'minecraft:plains', features: false, lakes: false, structure_overrides: [],
@@ -245,6 +354,12 @@ const MinecraftArchive = (() => {
     const entries = {[folder + '/level.dat']: level};
     for (const [path, content] of Object.entries(files))
       entries[folder + '/datapacks/redstone_lab/' + path] = content;
+    const manifestText = files['redstone-physical-manifest.json'];
+    if (manifestText) {
+      const manifest = JSON.parse(typeof manifestText === 'string' ? manifestText : new TextDecoder().decode(manifestText));
+      for (const [path, content] of Object.entries(await physicalRegions(manifest, spawnX, spawnZ)))
+        entries[folder + '/' + path] = content;
+    }
     return zip(entries);
   }
 
