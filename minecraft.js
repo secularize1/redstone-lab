@@ -119,7 +119,7 @@ const Minecraft = (() => {
     // The generated flat world has its grass surface at Y=64. Physical gate
     // coordinates use Y=0 as their base, so lift the entire structure one
     // block above the spawn surface before writing the manifest and commands.
-    const blocks = compiled.blocks.map(b => ({...b, y: b.y + 1}));
+    const blocks = physical.normalizeBlocks(compiled.blocks.map(b => ({...b, y: b.y + 1})));
     const files = {
       'pack.mcmeta': json({pack: {pack_format: 15, description: 'Redstone Lab · physical redstone · ' + ns}}),
       'redstone-physical-manifest.json': json({format: 'redstone-lab.physical.v1', namespace: ns, mode: compiled.mode, blocks, chain: compiled.chain}),
