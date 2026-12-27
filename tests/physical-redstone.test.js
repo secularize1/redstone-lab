@@ -25,8 +25,19 @@ test('physical compiler accepts a verified linear INPUT-NOT-OUTPUT chain', () =>
 });
 
 test('physical compiler rejects branching circuits instead of simulating them', () => {
-  const circuit = compileCircuit([node('A', 'INPUT'), node('B', 'INPUT'), node('G', 'OR'), node('Y', 'OUTPUT')],
+  const circuit = compileCircuit([node('A', 'INPUT'), node('B', 'INPUT'), node('G', 'AND'), node('Y', 'OUTPUT')],
     [wire('A', 'G'), wire('B', 'G', 'B'), wire('G', 'Y')]);
   const plan = layout(circuit);
-  assert.throws(() => PhysicalRedstone.compile(plan), /单线电路|一个上游/);
+  assert.throws(() => PhysicalRedstone.compile(plan), /单线电路|一个上游|线性链路/);
+});
+
+test('physical compiler lowers a two-input OR through a torch inverter', () => {
+  const circuit = compileCircuit([node('A', 'INPUT'), node('B', 'INPUT'), node('G', 'OR'), node('Y', 'OUTPUT')],
+    [wire('A', 'G'), wire('B', 'G', 'B'), wire('G', 'Y')]);
+  const plan = layout(circuit, {A: 0, B: 1});
+  const result = PhysicalRedstone.compile(plan);
+  assert.equal(result.mode, 'physical-two-input-v1');
+  assert.equal(result.blocks.filter(b => b.id === 'minecraft:redstone_torch').length, 2);
+  assert.ok(result.blocks.some(b => b.id === 'minecraft:redstone_lamp'));
+  assert.equal(PhysicalRedstone.validateBlocks(result.blocks), true);
 });
