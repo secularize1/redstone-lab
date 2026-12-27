@@ -146,6 +146,7 @@ test('physical compiler emits the four-bit ripple-adder preset', () => {
   assert.equal(result.mode, 'physical-ripple-adder-v1');
   assert.equal(result.blocks.filter(b => b.id === 'minecraft:lever').length, 9);
   assert.equal(result.blocks.filter(b => b.id === 'minecraft:redstone_lamp').length, 5);
+  assert.ok(result.blocks.some(b => b.id === 'minecraft:repeater'));
   assert.equal(PhysicalRedstone.validateStructure(result.blocks), true);
 });
 
