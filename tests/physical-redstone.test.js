@@ -63,3 +63,12 @@ test('physical compiler lowers XOR as four NOR gates', () => {
   assert.ok(result.blocks.some(b => b.id === 'minecraft:redstone_lamp'));
   assert.equal(PhysicalRedstone.validateBlocks(result.blocks), true);
 });
+
+test('physical structure validation rejects floating redstone components', () => {
+  assert.throws(() => PhysicalRedstone.validateStructure([
+    {x: 0, y: 1, z: 0, id: 'minecraft:redstone_wire', properties: {}}
+  ]), /红石线缺少支撑/);
+  assert.throws(() => PhysicalRedstone.validateStructure([
+    {x: 0, y: 0, z: 0, id: 'minecraft:lever', properties: {face: 'wall', facing: 'north'}}
+  ]), /拉杆缺少附着/);
+});
