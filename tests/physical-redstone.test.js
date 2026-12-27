@@ -19,6 +19,7 @@ test('physical compiler accepts a verified linear INPUT-NOT-OUTPUT chain', () =>
   const result = PhysicalRedstone.compile(plan);
   assert.equal(result.mode, 'physical-linear-v1');
   assert.ok(result.blocks.some(b => b.id === 'minecraft:lever'));
+  assert.ok(result.blocks.some(b => b.id === 'minecraft:redstone_wire' && b.x === 0 && b.y === 1 && b.z === 0));
   assert.ok(result.blocks.some(b => b.id === 'minecraft:redstone_torch'));
   assert.ok(result.blocks.some(b => b.id === 'minecraft:redstone_lamp'));
   assert.equal(PhysicalRedstone.validateBlocks(result.blocks), true);
