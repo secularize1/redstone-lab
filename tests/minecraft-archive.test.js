@@ -1,6 +1,6 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const {gunzipSync, deflateRawSync} = require('node:zlib');
+const {gunzipSync, deflateRawSync, inflateSync} = require('node:zlib');
 const {zip, world, crc32, openAssets} = require('../minecraft-archive.js');
 
 // Read the central directory independently of local file order, as Java does.
@@ -161,4 +161,23 @@ test('physical world export embeds region chunks with the redstone structure', a
   assert.ok(region);
   assert.equal(region.readUInt32BE(0) > 0, true);
   assert.equal(region.readUInt8(3) > 0, true);
+});
+
+
+test('physical region chunks contain a valid NBT root and chunk coordinates', async () => {
+  const manifest = JSON.stringify({format: 'redstone-lab.physical.v1', blocks: [
+    {x: 0, y: 1, z: 0, id: 'minecraft:smooth_stone', properties: {}},
+  ]});
+  const files = unzip(await world({'redstone-physical-manifest.json': manifest}, {
+    folder: 'nbt_test', name: 'NBT', spawnX: 0, spawnZ: 0,
+  }));
+  const region = files['nbt_test/region/r.0.0.mca'];
+  const sector = region.readUIntBE(0, 3) * 4096;
+  const length = region.readUInt32BE(sector);
+  assert.equal(region[sector + 4], 2);
+  const chunk = inflateSync(region.subarray(sector + 5, sector + 4 + length));
+  assert.equal(chunk[0], 10);
+  assert.equal(chunk.readUInt16BE(1), 0);
+  assert.equal(chunk[3], 3);
+  assert.equal(chunk.subarray(6, 17).toString(), 'DataVersion');
 });
