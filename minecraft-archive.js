@@ -214,7 +214,7 @@ const MinecraftArchive = (() => {
       else if (type === 11) { i32(value.length); for (const x of value) i32(x); }
       else if (type === 12) { i32(value.length); for (const x of value) { let v = BigInt(x); for (let i = 7; i >= 0; i--) u8(Number((v >> BigInt(i * 8)) & 255n)); } }
       else if (type === 9) { const list = value.value ?? value; const child = value.itemType ?? (list.length ? kind(list[0]) : 0); u8(child); i32(list.length); for (const x of list) payload(child, x); }
-      else { for (const [key, item] of Object.entries(value)) { const child = kind(item); text(key); payload(child, item); } u8(0); }
+      else { for (const [key, item] of Object.entries(value)) { const child = kind(item); u8(child); text(key); payload(child, item); } u8(0); }
     };
     const rootType = kind(root); u8(rootType); u8(0); u8(0); payload(rootType, root);
     return Uint8Array.from(bytes);
