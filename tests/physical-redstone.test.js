@@ -1,0 +1,32 @@
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const PhysicalRedstone = require('../redstone-physical.js');
+const {layout} = require('../minecraft.js');
+const {compileCircuit} = require('../simulation.js');
+const {node, wire} = require('./adder.js');
+
+test('NOT primitive emits real redstone blocks without overlap', () => {
+  const blocks = PhysicalRedstone.notGate(0, 64, 0);
+  assert.equal(blocks.some(b => b.id === 'minecraft:redstone_torch'), true);
+  assert.equal(blocks.some(b => b.id === 'minecraft:redstone_wire'), true);
+  assert.equal(PhysicalRedstone.validateBlocks(blocks), true);
+});
+
+test('physical compiler accepts a verified linear INPUT-NOT-OUTPUT chain', () => {
+  const circuit = compileCircuit([node('A', 'INPUT'), node('N', 'NOT'), node('Y', 'OUTPUT')],
+    [wire('A', 'N'), wire('N', 'Y')]);
+  const plan = layout(circuit, {A: 0});
+  const result = PhysicalRedstone.compile(plan);
+  assert.equal(result.mode, 'physical-linear-v1');
+  assert.ok(result.blocks.some(b => b.id === 'minecraft:lever'));
+  assert.ok(result.blocks.some(b => b.id === 'minecraft:redstone_torch'));
+  assert.ok(result.blocks.some(b => b.id === 'minecraft:redstone_lamp'));
+  assert.equal(PhysicalRedstone.validateBlocks(result.blocks), true);
+});
+
+test('physical compiler rejects branching circuits instead of simulating them', () => {
+  const circuit = compileCircuit([node('A', 'INPUT'), node('B', 'INPUT'), node('G', 'OR'), node('Y', 'OUTPUT')],
+    [wire('A', 'G'), wire('B', 'G', 'B'), wire('G', 'Y')]);
+  const plan = layout(circuit);
+  assert.throws(() => PhysicalRedstone.compile(plan), /单线电路|一个上游/);
+});
