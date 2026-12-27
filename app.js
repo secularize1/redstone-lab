@@ -528,7 +528,7 @@ function closeDrawers(){document.querySelectorAll('.drawer.open').forEach(x=>x.c
 function openDrawer(id){closeDrawers();byId(id).classList.add('open');drawerBackdrop.classList.add('open')}
 byId('layoutBtn').onclick=autoLayout;byId('centerBtn').onclick=centerCanvas;byId('apiBtn').onclick=()=>openDrawer('apiDrawer');drawerBackdrop.onclick=closeDrawers;document.querySelectorAll('[data-close]').forEach(b=>b.onclick=closeDrawers);document.addEventListener('keydown',e=>{if(e.key==='Escape')closeDrawers()});
 const apiDefaults={url:'https://api.openai.com/v1/chat/completions',model:'gpt-4o-mini',key:''};
-function readApi(){try{return {...apiDefaults,...JSON.parse(localStorage.getItem('redstoneLab.api')||'{}')}}catch{return apiDefaults}}
+function readApi(){try{const raw={...apiDefaults,...JSON.parse(localStorage.getItem('redstoneLab.api')||'{}')};if(!/^https?:\/\//i.test(raw.url)&&/^https?:\/\//i.test(raw.model)){const swap=raw.url;raw.url=raw.model;raw.model=swap}if(!/^https?:\/\//i.test(raw.url))raw.url=apiDefaults.url;if(!raw.model)raw.model=apiDefaults.model;return raw}catch{return {...apiDefaults}}}
 function hydrateApi(){const c=readApi();byId('apiUrl').value=c.url;byId('apiModel').value=c.model;byId('apiKey').value=c.key;}
 function saveApi(){const c={url:byId('apiUrl').value.trim(),model:byId('apiModel').value.trim(),key:byId('apiKey').value.trim()};localStorage.setItem('redstoneLab.api',JSON.stringify(c));byId('apiStatus').textContent='配置已保存在当前浏览器';byId('aiStatus').textContent=c.key?'API 已配置':'请填写 API Key'}
 byId('apiSave').onclick=saveApi;
