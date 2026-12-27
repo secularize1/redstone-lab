@@ -694,6 +694,22 @@ const PhysicalRedstone = (() => {
     return {mode: 'physical-output-bank-v1', blocks, chain};
   }
 
+  function normalizeBlocks(blocks) {
+    const map = new Map(blocks.map(b => [`${b.x},${b.y},${b.z}`, b]));
+    const connects = b => {
+      const neighbor = (dx, dz) => map.get(`${b.x + dx},${b.y},${b.z + dz}`);
+      const canConnect = item => item && ['minecraft:redstone_wire', 'minecraft:repeater', 'minecraft:comparator'].includes(item.id);
+      return {
+        north: canConnect(neighbor(0, -1)) ? 'side' : 'none',
+        east: canConnect(neighbor(1, 0)) ? 'side' : 'none',
+        south: canConnect(neighbor(0, 1)) ? 'side' : 'none',
+        west: canConnect(neighbor(-1, 0)) ? 'side' : 'none',
+      };
+    };
+    return blocks.map(b => b.id === 'minecraft:redstone_wire'
+      ? {...b, properties: {...connects(b), power: String(b.properties?.power ?? 0)}} : b);
+  }
+
   function compile(plan) {
     const {steps, pins} = plan;
     const byId = new Map(steps.map(s => [s.id, s]));
@@ -779,6 +795,6 @@ const PhysicalRedstone = (() => {
     return {mode: 'physical-linear-v1', blocks, chain: chain.map(s => ({id: s.id, type: s.type}))};
   }
 
-  return {block, notGate, validateBlocks, validateStructure, compile, twoInputGate, twoInputDeMorgan, xorFourNor, halfAdder, fullAdder, rippleAdder, serialBinaryChain, expressionTree, outputBank};
+  return {block, notGate, validateBlocks, validateStructure, normalizeBlocks, compile, twoInputGate, twoInputDeMorgan, xorFourNor, halfAdder, fullAdder, rippleAdder, serialBinaryChain, expressionTree, outputBank};
 })();
 if (typeof module !== 'undefined') module.exports = PhysicalRedstone;
