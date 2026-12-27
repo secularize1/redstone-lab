@@ -116,9 +116,13 @@ const Minecraft = (() => {
   function physicalPack(plan, newWorld = false) {
     const {namespace: ns} = plan;
     const compiled = physical.compile(plan);
+    // The generated flat world has its grass surface at Y=64. Physical gate
+    // coordinates use Y=0 as their base, so lift the entire structure one
+    // block above the spawn surface before writing the manifest and commands.
+    const blocks = compiled.blocks.map(b => ({...b, y: b.y + 1}));
     const files = {
       'pack.mcmeta': json({pack: {pack_format: 15, description: 'Redstone Lab · physical redstone · ' + ns}}),
-      'redstone-physical-manifest.json': json({format: 'redstone-lab.physical.v1', namespace: ns, mode: compiled.mode, blocks: compiled.blocks, chain: compiled.chain}),
+      'redstone-physical-manifest.json': json({format: 'redstone-lab.physical.v1', namespace: ns, mode: compiled.mode, blocks, chain: compiled.chain}),
       ...(newWorld ? {'data/minecraft/tags/functions/tick.json': json({values: [ns + ':tick']})} : {}),
     };
     const call = name => 'function ' + ns + ':' + name;
@@ -131,7 +135,6 @@ const Minecraft = (() => {
     };
     const clearBlock = b => 'setblock ' + pos(b.x, b.y, b.z) + ' minecraft:air';
     function write(name, lines) { files['data/' + ns + '/functions/' + name + '.mcfunction'] = lines.join('\n') + '\n'; }
-    const blocks = compiled.blocks;
     const clearFlag = storage + 'clear';
     const intactFlag = storage + 'intact';
     const clearScan = [
