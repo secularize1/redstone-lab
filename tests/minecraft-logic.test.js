@@ -229,9 +229,9 @@ test('physical export checks clear space before placement and protects modified 
   const path = 'data/' + plan.namespace + '/functions/';
   const build = files[path + 'build.mcfunction'];
   const undo = files[path + 'undo.mcfunction'];
-  assert.match(build, /unless block ~ ~ ~ minecraft:air run data modify storage/);
+  assert.match(build, /unless block ~ ~ ~ minecraft:air run data remove storage/);
   assert.match(build, /目标区域存在方块/);
-  assert.match(undo, /unless block ~ ~ ~ minecraft:smooth_stone run data modify storage/);
+  assert.match(undo, /unless block ~ ~ ~ minecraft:smooth_stone run data remove storage/);
   assert.match(undo, /检测到物理红石结构被改动/);
 });
 
