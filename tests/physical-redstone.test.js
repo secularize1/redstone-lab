@@ -222,3 +222,13 @@ test('physical branch buses insert repeaters before dust loses power', () => {
   assert.ok(result.blocks.some(b => b.id === 'minecraft:repeater'));
   assert.equal(PhysicalRedstone.validateStructure(result.blocks), true);
 });
+
+test('physical compiler places independent outputs as an output bank', () => {
+  const nodes = [node('A', 'INPUT'), node('B', 'INPUT'), node('C', 'INPUT'), node('D', 'INPUT'), node('G1', 'AND'), node('G2', 'XOR'), node('Y1', 'OUTPUT'), node('Y2', 'OUTPUT')];
+  const wires = [wire('A', 'G1'), wire('B', 'G1', 'B'), wire('C', 'G2'), wire('D', 'G2', 'B'), wire('G1', 'Y1'), wire('G2', 'Y2')];
+  const result = PhysicalRedstone.compile(layout(compileCircuit(nodes, wires), {A: 1, B: 1, C: 1, D: 0}));
+  assert.equal(result.mode, 'physical-output-bank-v1');
+  assert.equal(result.blocks.filter(b => b.id === 'minecraft:lever').length, 4);
+  assert.equal(result.blocks.filter(b => b.id === 'minecraft:redstone_lamp').length, 2);
+  assert.equal(PhysicalRedstone.validateStructure(result.blocks), true);
+});
