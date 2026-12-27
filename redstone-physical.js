@@ -500,6 +500,123 @@ const PhysicalRedstone = (() => {
     return {mode: 'physical-serial-chain-v1', blocks, chain: chain.concat([{id: output.id, type: 'OUTPUT'}])};
   }
 
+  // Lower a fan-in expression tree. Shared/fan-out nodes are deliberately
+  // rejected here because they need a dedicated splitter and crossing policy.
+  // Every accepted branch is still wired with real redstone dust.
+  function expressionTree(plan) {
+    const {steps, pins} = plan;
+    const byId = new Map(steps.map(s => [s.id, s]));
+    const outputs = steps.filter(s => s.type === 'OUTPUT');
+    const gates = new Set(steps.filter(s => ['NOT', 'AND', 'OR', 'NAND', 'NOR', 'XOR'].includes(s.type)));
+    const inputs = new Set(steps.filter(s => s.type === 'INPUT'));
+    if (outputs.length !== 1 || !outputs[0].sources || outputs[0].sources.length !== 1 || !gates.size) return null;
+    const hasBranch = [...gates].some(g => (g.sources || []).map(id => byId.get(id)).filter(s => gates.has(s)).length > 1);
+    if (!hasBranch) return null;
+    const root = byId.get(outputs[0].sources[0]);
+    if (!root || !gates.has(root)) return null;
+    const references = new Map(steps.map(s => [s, 0]));
+    for (const gate of gates) for (const source of gate.sources || []) {
+      const step = byId.get(source);
+      if (!step) return null;
+      references.set(step, (references.get(step) || 0) + 1);
+    }
+    for (const step of gates) if ((references.get(step) || 0) > 1) return null;
+    for (const step of inputs) if ((references.get(step) || 0) > 1) return null;
+
+    const pinValue = id => Boolean(pins.find(p => p.id === id)?.value);
+    const outputX = type => type === 'NOT' ? 3 : type === 'XOR' ? 15 : type === 'OR' ? 11 : type === 'NAND' ? 14 : 7;
+    const inputZ = type => type === 'NOT' ? 0 : type === 'XOR' ? -4 : ['AND', 'NAND'].includes(type) ? -3 : -2;
+    const gateWidth = type => outputX(type) + 1;
+    const gateTile = (type, aValue, bValue, outValue) => {
+      if (type === 'NOT') {
+        const blocks = notGate(1, 0, 0);
+        addUnique(blocks, block(3, 0, 0, 'smooth_stone'));
+        addUnique(blocks, block(3, 1, 0, 'redstone_wire'));
+        addUnique(blocks, block(4, 0, 0, 'smooth_stone'));
+        addUnique(blocks, block(4, 1, 0, 'redstone_lamp', {lit: String(Boolean(outValue))}));
+        validateStructure(blocks);
+        return blocks;
+      }
+      const tilePlan = {
+        pins: [
+          {id: 'I1', type: 'INPUT', value: aValue, label: 'I1'},
+          {id: 'I2', type: 'INPUT', value: bValue, label: 'I2'},
+          {id: 'O', type: 'OUTPUT', value: outValue, label: 'O'},
+        ],
+        steps: [
+          {id: 'I1', type: 'INPUT', sources: []}, {id: 'I2', type: 'INPUT', sources: []},
+          {id: 'G', type, sources: ['I1', 'I2']}, {id: 'O', type: 'OUTPUT', sources: ['G']},
+        ],
+      };
+      const result = type === 'XOR' ? xorFourNor(tilePlan) : ['AND', 'NAND'].includes(type) ? twoInputDeMorgan(tilePlan, type) : twoInputGate(tilePlan, type);
+      return result?.blocks || null;
+    };
+    const measure = new Map();
+    const visiting = new Set();
+    function size(step) {
+      if (measure.has(step)) return measure.get(step);
+      if (visiting.has(step)) throw Error('物理红石表达式存在环路');
+      visiting.add(step);
+      let result;
+      if (inputs.has(step)) result = {width: 2, span: 10};
+      else if (!gates.has(step)) throw Error('物理红石表达式包含未支持模块');
+      else {
+        const sources = (step.sources || []).map(id => byId.get(id));
+        if (sources.length !== (step.type === 'NOT' ? 1 : 2)) throw Error('物理红石表达式门输入数量不正确');
+        const childSizes = sources.map(size);
+        result = step.type === 'NOT'
+          ? {width: childSizes[0].width + 10 + gateWidth('NOT'), span: childSizes[0].span + 20}
+          : {width: Math.max(childSizes[0].width, childSizes[1].width) + 10 + gateWidth(step.type), span: childSizes[0].span + childSizes[1].span + 20};
+      }
+      visiting.delete(step); measure.set(step, result); return result;
+    }
+    let rootSize;
+    try { rootSize = size(root); } catch { return null; }
+    const blocks = [], chain = [];
+    function addInput(step, x, z) {
+      addUnique(blocks, block(x, 0, z, 'smooth_stone'));
+      addUnique(blocks, block(x, 0, z - 1, 'lever', {face: 'wall', facing: 'north', powered: String(pinValue(step.id))}));
+      wire(blocks, x + 1, z);
+      return {x: x + 1, z};
+    }
+    function build(step, baseX, centerZ) {
+      if (inputs.has(step)) return {x: addInput(step, baseX, centerZ).x, z: centerZ, width: 2, value: pinValue(step.id)};
+      const sources = step.sources.map(id => byId.get(id));
+      const childSizes = sources.map(size);
+      const parentX = step.type === 'NOT' ? baseX + childSizes[0].width + 10 : baseX + Math.max(childSizes[0].width, childSizes[1].width) + 10;
+      const firstCenter = step.type === 'NOT' ? centerZ : centerZ - (childSizes[0].span / 2 + childSizes[1].span / 2 + 10);
+      const secondCenter = step.type === 'NOT' ? centerZ : centerZ + (childSizes[0].span / 2 + childSizes[1].span / 2 + 10);
+      const first = build(sources[0], baseX, firstCenter);
+      const second = sources[1] ? build(sources[1], baseX, secondCenter) : null;
+      const aValue = Boolean(first.value);
+      const bValue = second ? Boolean(second.value) : false;
+      const outValue = step.type === 'NOT' ? !aValue : step.type === 'AND' ? aValue && bValue : step.type === 'OR' ? aValue || bValue : step.type === 'NAND' ? !(aValue && bValue) : step.type === 'NOR' ? !(aValue || bValue) : aValue !== bValue;
+      const local = gateTile(step.type, aValue, bValue, outValue);
+      if (!local) throw Error('物理红石门结构生成失败');
+      const iz = inputZ(step.type), offsetZ = centerZ;
+      const leverZs = step.type === 'NOT' ? [-1] : [iz - 1, -iz + 1];
+      for (const item of local) {
+        if (item.id === 'minecraft:lever' && leverZs.includes(item.z)) continue;
+        addUnique(blocks, {...item, x: item.x + parentX, z: item.z + offsetZ});
+      }
+      const children = [first, second].filter(Boolean);
+      children.forEach((child, i) => {
+        const targetZ = offsetZ + (i ? -iz : iz);
+        const routeZ = child.z + 1;
+        addUnique(blocks, block(child.x, 0, routeZ, 'smooth_stone'));
+        addUnique(blocks, block(child.x, 1, routeZ, 'redstone_wire'));
+        for (let x = child.x + 1; x <= parentX; x++) wire(blocks, x, routeZ);
+        for (let z = routeZ + (targetZ > routeZ ? 1 : -1); z !== targetZ; z += targetZ > routeZ ? 1 : -1) wire(blocks, parentX, z);
+        wire(blocks, parentX, targetZ);
+      });
+      chain.push({id: step.id, type: step.type});
+      return {x: parentX + outputX(step.type), z: centerZ, width: parentX + gateWidth(step.type) - baseX, value: outValue};
+    }
+    try { build(root, 0, 0); } catch { return null; }
+    validateStructure(blocks);
+    return {mode: 'physical-expression-tree-v1', blocks, chain: chain.concat([{id: outputs[0].id, type: 'OUTPUT'}]), size: rootSize};
+  }
+
   function compile(plan) {
     const {steps, pins} = plan;
     const byId = new Map(steps.map(s => [s.id, s]));
@@ -514,6 +631,8 @@ const PhysicalRedstone = (() => {
     if (half) return half;
     const serial = serialBinaryChain(plan);
     if (serial) return serial;
+    const tree = expressionTree(plan);
+    if (tree) return tree;
     const terminal = outputs.length === 1 ? byId.get(outputs[0].sources?.[0]) : null;
     const postNot = terminal?.type === 'NOT' && terminal.sources?.length === 1;
     const gateForPost = postNot ? byId.get(terminal.sources[0]) : null;
@@ -581,6 +700,6 @@ const PhysicalRedstone = (() => {
     return {mode: 'physical-linear-v1', blocks, chain: chain.map(s => ({id: s.id, type: s.type}))};
   }
 
-  return {block, notGate, validateBlocks, validateStructure, compile, twoInputGate, twoInputDeMorgan, xorFourNor, halfAdder, fullAdder, rippleAdder, serialBinaryChain};
+  return {block, notGate, validateBlocks, validateStructure, compile, twoInputGate, twoInputDeMorgan, xorFourNor, halfAdder, fullAdder, rippleAdder, serialBinaryChain, expressionTree};
 })();
 if (typeof module !== 'undefined') module.exports = PhysicalRedstone;
