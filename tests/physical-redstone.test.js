@@ -72,3 +72,13 @@ test('physical structure validation rejects floating redstone components', () =>
     {x: 0, y: 0, z: 0, id: 'minecraft:lever', properties: {face: 'wall', facing: 'north'}}
   ]), /拉杆缺少附着/);
 });
+
+test('physical compiler supports a primitive gate followed by NOT', () => {
+  const circuit = compileCircuit([node('A', 'INPUT'), node('B', 'INPUT'), node('G', 'OR'), node('N', 'NOT'), node('Y', 'OUTPUT')],
+    [wire('A', 'G'), wire('B', 'G', 'B'), wire('G', 'N'), wire('N', 'Y')]);
+  const result = PhysicalRedstone.compile(layout(circuit, {A: 1, B: 0}));
+  assert.equal(result.mode, 'physical-two-input-postnot-v1');
+  assert.equal(result.blocks.filter(b => b.id === 'minecraft:redstone_torch').length, 3);
+  assert.ok(result.blocks.some(b => b.id === 'minecraft:redstone_lamp'));
+  assert.equal(PhysicalRedstone.validateStructure(result.blocks), true);
+});
