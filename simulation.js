@@ -101,7 +101,9 @@ function compileCircuit(nodes, wires) {
     return values;
   }
 
-  return { inputs, outputs, evaluate, issues: [...issues] };
+  // Expose the same topological order to exporters without sharing the live graph.
+  const stepsInOrder = order.map(({id, type, sources}) => ({id, type, sources: sources.map(s => s.id)}));
+  return { inputs, outputs, evaluate, issues: [...issues], steps: stepsInOrder };
 }
 
 if (typeof module !== 'undefined') module.exports = { defs, compileCircuit };

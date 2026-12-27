@@ -93,11 +93,8 @@ th{color:#7e9ab6;font-weight:600}
 .drawer-actions button{border-radius:5px;padding:9px 12px;font-size:11px;cursor:pointer}
 .drawer-actions .ghost{background:#142334;border:1px solid #35516e;color:#b9cee2}
 .drawer-status{margin-top:14px;min-height:20px;color:#72d9bf;font-size:11px;line-height:1.5}
-.security-note,.bridge-spec{border:1px solid #263b50;background:#101e2d;color:#6f899f;padding:11px;border-radius:5px;font-size:10px;line-height:1.6;margin-top:28px}
+.security-note{border:1px solid #263b50;background:#101e2d;color:#6f899f;padding:11px;border-radius:5px;font-size:10px;line-height:1.6;margin-top:28px}
 .wide-button{width:100%;margin-top:10px}
-.bridge-spec{margin-top:18px}
-.bridge-spec b,.bridge-spec span{display:block}
-.bridge-spec span{margin-top:5px;color:#88a1b7}
 @media(max-width:1200px){.topbar{align-items:flex-start;flex-direction:column}
 .actions{justify-content:flex-start}}
 @media(max-width:700px){.sidebar{display:none}
@@ -215,4 +212,48 @@ th{color:#7e9ab6;font-weight:600}
   .expression-import input { min-width: 0; }
   .chat-row { display: flex; gap: 4px; }
   #chatInput { min-width: 0; flex: 1; }
+}
+
+/* Minecraft export */
+#mcDrawer { width: min(100%, 455px); color: #c4d4e5; font-size: 13px; }
+.mc-tabs { display: flex; padding: 4px; border-radius: 9px; background: #080f19; margin: 23px 0 14px; }
+.mc-tabs button { flex: 1; padding: 10px; background: none; color: #8ca5bf; border: none; border-radius: 6px; cursor: pointer; }
+.mc-tabs button[aria-pressed=true] { color: #e5f4ff; background: #213b58; font-weight: 650; }
+#mcDrawer label, .mc-copy, #mcDrawer ol { color: #a3b8cf; font-size: 12px; line-height: 1.8; }
+#mcDrawer ol { padding-left: 18px; }
+#mcDrawer li { margin: 7px 0; padding-left: 3px; }
+#mcDrawer li::marker, #mcDrawer b { color: #d7e9fa; }
+#mcDrawer code { color: #9ccafa; font-size: 12px; overflow-wrap: anywhere; }
+#mcPreview { background: #09121f; border: 1px solid #223c54; border-radius: 9px; padding: 14px; margin: 18px 0; }
+.mc-caption { display: flex; justify-content: space-between; align-items: baseline; font-size: 12px; }
+#mcSize { font: 12px ui-monospace, monospace; color: #98adc5; }
+#mcInputCount, .mc-input { color: var(--cyan); }
+#mcOutputCount, .mc-output { color: var(--yellow); }
+#mcPins { display: flex; padding: 12px 0; margin: 6px 0; gap: 5px; overflow-x: auto; scrollbar-color: #34526e transparent; scrollbar-width: thin; }
+#mcPins div { min-width: 50px; flex: 1; display: flex; font: bold 12px ui-monospace, monospace; background: #142133; border-bottom: 3px solid; border-radius: 5px; }
+#mcPins div:has(canvas) { min-width: 73px; }
+#mcPins div > * { display: grid; width: 100%; align-items: center; justify-items: center; gap: 8px; border: 0; color: inherit; background: none; border-radius: 5px; padding: 9px 4px; }
+#mcPins button { cursor: pointer; }
+#mcPins button:hover { background: #1c3646; }
+#mcPins button:focus-visible { outline: 2px solid var(--cyan); outline-offset: -2px; }
+#mcPins div > * > span { color: #d1dfed; font-weight: 500; overflow-wrap: anywhere; text-align: center; }
+#mcPins canvas { width: 64px; height: 64px; }
+.mc-models { display: flex; gap: 8px; align-items: center; justify-content: space-between; border-top: 1px solid #22394f; margin-top: 13px; padding-top: 12px; color: #99b0c9; font-size: 11px; line-height: 1.6; }
+.mc-models button { white-space: nowrap; font-size: 11px; }
+#mcJar { display: none; }
+#mcCommands { padding: 5px 12px; background: #09121f; border-radius: 8px; }
+#mcCommands div { display: grid; align-items: center; gap: 8px; grid-template-columns: auto 1fr auto; padding: 7px 0; font-size: 12px; }
+#mcCommands div + div { border-top: 1px solid #213349; }
+#mcCommands code { user-select: all; }
+#mcDownload { width: 100%; padding: 12px; border-radius: 6px; margin-top: 12px; font-size: 14px; font-weight: 650; border: 1px solid #5494e1; cursor: pointer; }
+#mcDownload:hover { background: #458ad9; }
+#mcDownload:disabled { opacity: .5; cursor: default; }
+#mcFeedback { font-size: 12px; margin: 10px 0 8px; overflow-wrap: anywhere; }
+#mcFeedback.warning { color: var(--yellow); }
+#mcAdvanced { border-top: 1px solid #263b50; padding-top: 16px; }
+#mcAdvanced summary { cursor: pointer; color: #91abc7; font-size: 12px; }
+@media (max-width: 450px) {
+  #mcDrawer { padding: 20px 14px; }
+  #mcCommands code { font-size: 11px; }
+  #mcCommands { padding-inline: 8px; }
 }

@@ -14,11 +14,30 @@ Teal indicates 1, blue indicates 0 and a dashed orange wire indicates an unknown
 
 Truth tables show up to 512 rows at a time. Saved `.rsl.json` projects retain input switch positions. Older projects without saved inputs start with all switches off.
 
+## Export to Minecraft Java Edition 1.20.1
+
+Choose **导出到 Minecraft** after connecting the circuit. Each panel supports up to 32 inputs and outputs combined and 512 modules including the ports. Fix any errors under **验证信息** before downloading.
+
+Click an input to change its starting value. For a browser preview with vanilla lever and lamp models, use **选择游戏 JAR** to select your 1.20.1 client JAR. The browser reads models and textures locally. Both ZIP exports work without the JAR and include no game assets.
+
+### Start a new world
+
+Choose **新建存档**, name the world and click **下载存档 ZIP**. Extract the entire folder into your game instance's `saves` directory so that `level.dat` is directly inside the new world folder. Avoid merging with another save. On first entry, the panel appears four blocks south of spawn in a peaceful, superflat Creative world.
+
+### Add a panel to an existing world
+
+1. **Exit the world and back up its folder.** Choose **已有存档** and click **下载数据包 ZIP**. Put the unopened ZIP in `saves/<world>/datapacks/`. Installing the pack alone places no blocks.
+2. Enter the Overworld with command permissions. Face south (`+Z`) and allow space for the dimensions shown in the workbench. The panel center is four blocks south of your position.
+3. Copy the **预览** command into chat. Vanilla block and text displays show the layout for 200 game ticks (about 10 seconds). Stay in place and run **放置** to build. Both commands check for clear space, loaded chunks and players in the way.
+4. Flip a lever over a cyan base and watch the lamps over the orange bases. With both half-adder inputs on, the carry lamp **C** lights and the sum lamp **S** stays off.
+
+Each pack ID supports one panel per world. Editing the circuit or changing initial inputs can change the ID. Use the commands matching the downloaded ZIP filename. To move or remove a panel, stand within 96 blocks and run **撤销**. If a block check fails, load the entire panel and restore any altered blocks before retrying. After successful removal, you can place it elsewhere or exit the world and remove the ZIP.
+
+**Keep the data pack installed while using the panel.** It evaluates the logic gates with scoreboard commands and drives real redstone lamps. Physical redstone wiring for each gate is still planned. **高级选项** retains the JSON and HTTP bridge for custom integrations.
+
 ## Logic core
 
-The logic core is ready for frontend integration. It includes:
-
-- Boolean gates: NOT, AND, OR, XOR, NAND, NOR
+- Boolean gates (NOT, AND, OR, XOR, NAND, NOR)
 - Half-adder and full-adder modules
 - Parameterized ripple-carry adders
 - Combinational circuit evaluation and exhaustive truth tables
@@ -29,24 +48,24 @@ The logic core is ready for frontend integration. It includes:
 
 ## Development
 
-The legacy `frontend/index.html` redirects to the root workbench. Edit the root `app.js`, `simulation.js` and `style.css`. Serve the repository root when using a static server. Run the simulator tests with Node.js 18 or later.
+The legacy `frontend/index.html` redirects to the root workbench. Serve the repository root when using a static server. The exporter in `minecraft.js` uses the simulator's evaluation order. `minecraft-archive.js` handles ZIP files and the world's `level.dat`.
+
+Run the browser logic and export tests from the repository root with Node.js.
 
 ```bash
-node --test tests/simulation.test.js
+node --test
 ```
 
-Python tests can be run with:
+Install the test dependencies and run the Python suite.
 
 ```bash
 pip install -e ".[test]"
 python -m pytest
 ```
 
-The web API can be started with:
+To start the optional web API, run the following commands.
 
 ```bash
 pip install -e ".[web]"
 uvicorn redstone_lab.api:app --reload
 ```
-
-The logic representation remains independent from Minecraft block coordinates. This lets us validate a circuit before rendering a redstone layout.

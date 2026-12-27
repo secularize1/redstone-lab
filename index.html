@@ -1,4 +1,4 @@
-<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Redstone Lab · Logic Workbench</title><link rel="stylesheet" href="style.css?v=signals1"></head><body>
+<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Redstone Lab · Logic Workbench</title><link rel="stylesheet" href="style.css?v=world1"></head><body>
 <div class="app">
   <aside class="sidebar">
     <div class="brand"><span class="brand-mark">⌁</span><div><b>REDSTONE LAB</b><small>logic workbench</small></div></div>
@@ -8,7 +8,7 @@
     <div class="side-spacer"></div><div class="bridge-hint"><i></i><div><strong>实验模式</strong><small>浏览器本地运行 · 可导出到 Minecraft</small></div></div>
   </aside>
   <main class="main">
-    <header class="topbar"><div><div class="eyebrow">INTERACTIVE DIGITAL LOGIC</div><h1>逻辑电路工作台</h1><p class="subtitle">把布尔表达式变成可以观察、验证和搬进 Minecraft 的电路。</p></div><div class="actions"><span id="statusPill" class="status-pill"><i></i> 本地工作区</span><button id="apiBtn" class="ghost">API 设置</button><button id="mcBtn" class="ghost">Minecraft 桥接</button><button id="newBtn" class="ghost">新建</button><button id="saveBtn" class="ghost">保存工程</button><label class="ghost file-btn">加载工程<input id="loadBtn" type="file" accept=".json,.rsl.json"></label><button id="verifyBtn" class="primary">验证电路</button></div></header>
+    <header class="topbar"><div><div class="eyebrow">INTERACTIVE DIGITAL LOGIC</div><h1>逻辑电路工作台</h1><p class="subtitle">把布尔表达式变成可以观察、验证和搬进 Minecraft 的电路。</p></div><div class="actions"><span id="statusPill" class="status-pill"><i></i> 本地工作区</span><button id="apiBtn" class="ghost">API 设置</button><button id="mcBtn" class="ghost">导出到 Minecraft</button><button id="newBtn" class="ghost">新建</button><button id="saveBtn" class="ghost">保存工程</button><label class="ghost file-btn">加载工程<input id="loadBtn" type="file" accept=".json,.rsl.json"></label><button id="verifyBtn" class="primary">验证电路</button></div></header>
     <section class="workspace">
       <div class="canvas-panel">
         <div class="canvas-head">
@@ -54,6 +54,59 @@
 </div>
 <div id="drawerBackdrop" class="drawer-backdrop"></div>
 <aside id="apiDrawer" class="drawer"><div class="drawer-head"><div><span class="panel-kicker">MODEL CONNECTION</span><h2>API 设置</h2></div><button class="close-drawer" data-close>×</button></div><p class="drawer-copy">填写完整的 OpenAI 兼容聊天接口地址。密钥只保存在当前浏览器。</p><label>接口 URL<input id="apiUrl" placeholder="https://api.openai.com/v1/chat/completions"></label><label>模型名称<input id="apiModel" placeholder="gpt-4o-mini"></label><label>API Key<input id="apiKey" type="password" placeholder="sk-..."></label><div class="drawer-actions"><button id="apiSave" class="primary">保存配置</button><button id="apiTest" class="ghost">测试连接</button></div><div id="apiStatus" class="drawer-status"></div><div class="security-note">提示 · 本项目是纯前端页面，API Key 会存入 localStorage。不要在公共电脑保存生产密钥。</div></aside>
-<aside id="mcDrawer" class="drawer"><div class="drawer-head"><div><span class="panel-kicker">MINECRAFT LINK</span><h2>Minecraft 桥接</h2></div><button class="close-drawer" data-close>×</button></div><p class="drawer-copy">把当前逻辑电路导出成桥接协议 JSON，或发送给你自己的 Minecraft 模组 / 服务端插件。</p><label>桥接模式<select id="mcMode"><option value="export">导出文件</option><option value="http">HTTP 桥接</option></select></label><label>桥接 URL<input id="mcUrl" placeholder="http://localhost:8765"></label><label>访问令牌<input id="mcToken" type="password" placeholder="可选"></label><div class="drawer-actions"><button id="exportMcBtn" class="primary">导出 Minecraft 工程</button><button id="sendMcBtn" class="ghost">发送当前电路</button></div><button id="copyMcBtn" class="wide-button">复制桥接 JSON</button><div id="mcStatus" class="drawer-status"></div><div class="bridge-spec"><b>当前导出包含</b><span>模块类型、位置、端口、连线和输入初值</span></div></aside>
-<script src="simulation.js?v=signals1"></script>
-<script src="app.js?v=signals1"></script></body></html>
+<aside id="mcDrawer" class="drawer" aria-labelledby="mcTitle">
+  <div class="drawer-head">
+    <div><span class="panel-kicker">MINECRAFT · JAVA 1.20.1</span><h2 id="mcTitle">把电路带进游戏</h2></div>
+    <button class="close-drawer" data-close aria-label="关闭">×</button>
+  </div>
+  <div class="mc-tabs" role="group" aria-label="导出目标">
+    <button id="mcNew" aria-pressed="true">新建存档</button>
+    <button id="mcExisting" aria-pressed="false">已有存档</button>
+  </div>
+  <p class="mc-copy">用拉杆切换输入，红石灯显示输出。数据包负责计算逻辑，需保留在存档中。</p>
+  <div id="mcPreview" hidden>
+    <div class="mc-caption"><b>端口与初始电平</b><span id="mcSize"></span></div>
+    <div id="mcPins"></div>
+    <div class="mc-caption"><span id="mcInputCount"></span><span id="mcOutputCount"></span></div>
+    <div class="mc-models">
+      <span id="mcModelStatus" role="status">可选原版模型 · 本地读取<br>从 .minecraft/versions 选择客户端</span>
+      <button type="button" class="small" id="mcChooseJar">选择游戏 JAR</button>
+      <input type="file" id="mcJar" accept=".jar" hidden>
+    </div>
+  </div>
+  <div id="mcWorldInfo">
+    <label>世界名称<input id="mcName" maxlength="50" value="Redstone Lab · 红石实验室" autocomplete="off"></label>
+    <p class="mc-copy">创造模式 · 超平坦 · 和平难度。把 ZIP 中的整个文件夹解压到当前游戏实例的 <code>saves</code>，进入世界后，面板会在出生点南侧自动生成。</p>
+  </div>
+  <div id="mcPackInfo" hidden>
+    <ol>
+      <li>退出世界并备份存档。把下载的 ZIP 原样放入该世界的 <code>datapacks</code> 文件夹，无需解压。</li>
+      <li>进入主世界，确保有命令权限。面朝南方 <b>+Z</b> 站在空地上，面板中心在南侧 4 格。</li>
+      <li>预览会显示原版方块模型，10 秒后消失。保持站位再放置，区域受阻会取消。靠近面板可撤销。</li>
+    </ol>
+    <div id="mcCommands" hidden>
+      <div><span>预览</span><code id="mcPreviewCode"></code><button class="small" data-copy="mcPreviewCode">复制</button></div>
+      <div><span>放置</span><code id="mcPlaceCode"></code><button class="small" data-copy="mcPlaceCode">复制</button></div>
+      <div><span>撤销</span><code id="mcUndoCode"></code><button class="small" data-copy="mcUndoCode">复制</button></div>
+    </div>
+  </div>
+  <button class="primary" id="mcDownload">下载存档 ZIP</button>
+  <div class="drawer-status" id="mcFeedback" role="status"></div>
+  <details id="mcAdvanced">
+    <summary>高级选项 · JSON 与 HTTP 桥接</summary>
+    <p class="mc-copy">导出模块、画布位置、端口、连线和初值，或发送给自己的模组或服务端插件。</p>
+    <div class="drawer-actions">
+      <button id="exportMcBtn" class="ghost">导出桥接 JSON</button>
+      <button id="copyMcBtn" class="ghost">复制桥接 JSON</button>
+    </div>
+    <label>桥接 URL<input id="mcUrl" placeholder="http://localhost:8765"></label>
+    <label>访问令牌<input id="mcToken" type="password" placeholder="可选"></label>
+    <button id="sendMcBtn" class="wide-button">发送当前电路</button>
+    <div id="mcStatus" class="drawer-status" role="status"></div>
+  </details>
+</aside>
+<script src="simulation.js?v=world1"></script>
+<script src="minecraft-archive.js?v=world1"></script>
+<script src="minecraft-models.js?v=world1"></script>
+<script src="minecraft.js?v=world1"></script>
+<script src="app.js?v=world1"></script></body></html>

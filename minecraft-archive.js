@@ -1,0 +1,254 @@
+// Java Edition 1.20.1. All output is built in memory, including level.dat.
+const MinecraftArchive = (() => {
+  const utf8 = new TextEncoder();
+
+  function crc32(bytes) {
+    let crc = -1;
+    for (const byte of bytes) {
+      crc ^= byte;
+      for (let i = 0; i < 8; i++) crc = (crc >>> 1) ^ ((crc & 1) ? 0xedb88320 : 0);
+    }
+    return ~crc >>> 0;
+  }
+
+  // ZIP STORE keeps binary data intact and works offline without a ZIP library.
+  function zip(files) {
+    const entries = Object.entries(files).map(([path, content]) => {
+      if (path.split('/').some(part => !part || /[\\:\x00-\x1f]|[. ]$/.test(part)))
+        throw Error('无效的压缩包路径');
+      const name = utf8.encode(path);
+      const data = typeof content === 'string' ? utf8.encode(content) : content;
+      if (!(data instanceof Uint8Array) || name.length > 65535) throw Error('无效的压缩包文件');
+      return {name, data};
+    });
+    const size = entries.reduce((n, e) => n + 76 + 2 * e.name.length + e.data.length, 22);
+    if (size >= 0xffffffff || entries.length >= 65535) throw Error('压缩包过大');
+    const bytes = new Uint8Array(size);
+    const view = new DataView(bytes.buffer);
+    let pos = 0;
+    const short = n => { view.setUint16(pos, n, true); pos += 2; };
+    const int = n => { view.setUint32(pos, n, true); pos += 4; };
+    const put = chunk => { bytes.set(chunk, pos); pos += chunk.length; };
+
+    for (const entry of entries) {
+      const {name, data} = entry;
+      entry.offset = pos;
+      int(0x04034b50);
+      short(20); short(0x800); short(0); // UTF-8, no compression
+      short(0); short(33); // 1980-01-01
+      int(crc32(data)); int(data.length); int(data.length);
+      short(name.length); short(0);
+      put(name); put(data);
+    }
+    const directory = pos;
+    for (const {name, offset} of entries) {
+      int(0x02014b50); short(20);
+      put(bytes.subarray(offset + 4, offset + 30)); // common header fields
+      short(0); short(0); short(0); int(0); int(offset);
+      put(name);
+    }
+    const length = pos - directory;
+    int(0x06054b50); short(0); short(0);
+    short(entries.length); short(entries.length);
+    int(length); int(directory); short(0);
+    return bytes;
+  }
+
+  // Read just the ZIP directory and requested assets from a local client JAR.
+  // Never load Java classes or extract files to disk.
+  async function openAssets(file) {
+    const limit = 1024 * 1024;
+    const decode = new TextDecoder();
+    function check(ok) {
+      if (!ok) throw Error('客户端 JAR 损坏或格式不支持，请选择 Minecraft Java 1.20.1 的游戏文件。');
+    }
+    const view = async (start, size) => new DataView(await file.slice(start, start + size).arrayBuffer());
+    const u16 = (v, i) => v.getUint16(i, true);
+    const u32 = (v, i) => v.getUint32(i, true);
+    const nameAt = (v, i, n) => decode.decode(new Uint8Array(v.buffer, i, n));
+    // The ZIP end record may be followed by a comment of up to 65535 bytes.
+    const base = Math.max(0, file.size - 65535 - 22);
+    const tail = await view(base, file.size - base);
+    let end = tail.byteLength - 22;
+    while (end >= 0 && (u32(tail, end) !== 0x06054b50 ||
+      end + 22 + u16(tail, end + 20) !== tail.byteLength)) end--;
+    check(end >= 0 && u32(tail, end + 4) === 0);
+    const count = u16(tail, end + 10);
+    const length = u32(tail, end + 12);
+    const offset = u32(tail, end + 16);
+    check(count === u16(tail, end + 8) && count < 65535 && length <= 8 * limit && offset + length === base + end);
+    const dir = await view(offset, length);
+    const assets = new Map();
+    let pos = 0;
+    for (let i = 0; i < count; i++) {
+      check(pos + 46 <= length && u32(dir, pos) === 0x02014b50);
+      const n = u16(dir, pos + 28);
+      const next = pos + 46 + n + u16(dir, pos + 30) + u16(dir, pos + 32);
+      check(next <= length);
+      const path = n <= 256 ? nameAt(dir, pos + 46, n) : '';
+      if (/^assets\/minecraft\/(?:[\w-]+\/)*[\w-]+\.(json|png)$/.test(path)) {
+        check(!assets.has(path));
+        assets.set(path, pos);
+      }
+      pos = next;
+    }
+    check(pos === length);
+    if (!assets.size) throw Error('未找到原版资源，请选择 Minecraft 客户端 JAR。');
+    return async path => {
+      const p = assets.get(path);
+      if (p === undefined) throw Error('客户端 JAR 缺少资源 ' + path);
+      const method = u16(dir, p + 10);
+      const packed = u32(dir, p + 20), size = u32(dir, p + 24);
+      const start = u32(dir, p + 42);
+      check(!(u16(dir, p + 8) & 1) && (method === 0 || method === 8));
+      check(packed <= limit && size <= limit && start + 30 + path.length <= offset);
+      const header = await view(start, 30 + path.length);
+      check(u32(header, 0) === 0x04034b50 && u16(header, 8) === method &&
+        u16(header, 26) === path.length && nameAt(header, 30, path.length) === path);
+      const data = start + 30 + path.length + u16(header, 28);
+      check(data + packed <= offset);
+      const block = file.slice(data, data + packed);
+      let stream = block.stream();
+      if (method === 8) {
+        try { stream = stream.pipeThrough(new DecompressionStream('deflate-raw')); }
+        catch { throw Error('请使用支持 DEFLATE 解压的新版浏览器。'); }
+      }
+      // Enforce the declared size while inflating, even if the directory lies.
+      const bytes = new Uint8Array(size);
+      const reader = stream.getReader();
+      let written = 0;
+      try {
+        while (true) {
+          const {done, value} = await reader.read();
+          if (done) break;
+          bytes.set(value, written);
+          written += value.length;
+        }
+      } catch {
+        await reader.cancel().catch(() => {});
+        throw Error('客户端 JAR 资源解压失败。');
+      }
+      check(written === size && crc32(bytes) === u32(dir, p + 16));
+      return bytes;
+    };
+  }
+
+  // Only the NBT types used by level.dat. Java's writeUTF encodes UTF-16
+  // code units separately, including the two halves of a supplementary glyph.
+  function nbt(root) {
+    const bytes = [10, 0, 0]; // unnamed root compound
+    const int = n => bytes.push(n >>> 24, n >>> 16, n >>> 8, n);
+    function text(s) {
+      const start = bytes.length;
+      bytes.push(0, 0);
+      for (let i = 0; i < s.length; i++) {
+        const c = s.charCodeAt(i);
+        if (c && c < 128) bytes.push(c);
+        else if (c < 2048) bytes.push(192 | (c >> 6), 128 | (c & 63));
+        else bytes.push(224 | (c >> 12), 128 | ((c >> 6) & 63), 128 | (c & 63));
+      }
+      const size = bytes.length - start - 2;
+      if (size > 65535) throw Error('存档名称过长');
+      bytes[start] = size >> 8;
+      bytes[start + 1] = size & 255;
+    }
+    function tag(value, key) {
+      if (key === 'SpawnAngle') return 5;
+      if (typeof value === 'boolean' || key === 'Difficulty') return 1;
+      if (typeof value === 'number') return 3;
+      if (typeof value === 'bigint') return 4;
+      if (typeof value === 'string') return 8;
+      return Array.isArray(value) ? 9 : 10;
+    }
+    function write(type, value) {
+      switch (type) {
+        case 1: bytes.push(Number(value)); break;
+        case 3: int(value); break;
+        case 4: int(Number(value >> 32n)); int(Number(value & 0xffffffffn)); break;
+        case 5: {
+          const buffer = new DataView(new ArrayBuffer(4));
+          buffer.setFloat32(0, value);
+          int(buffer.getUint32(0));
+          break;
+        }
+        case 8: text(value); break;
+        case 9: {
+          const child = value.length ? tag(value[0]) : 0;
+          bytes.push(child);
+          int(value.length);
+          for (const item of value) write(child, item);
+          break;
+        }
+        case 10:
+          for (const [key, item] of Object.entries(value)) {
+            const child = tag(item, key);
+            bytes.push(child);
+            text(key);
+            write(child, item);
+          }
+          bytes.push(0);
+      }
+    }
+    write(10, root);
+    return Uint8Array.from(bytes);
+  }
+
+  function dimensions() {
+    const flat = {
+      biome: 'minecraft:plains', features: false, lakes: false, structure_overrides: [],
+      // The overworld starts at Y = -64. Leave air from Y = 64 upward.
+      layers: [
+        {block: 'minecraft:bedrock', height: 1},
+        {block: 'minecraft:stone', height: 124},
+        {block: 'minecraft:dirt', height: 2},
+        {block: 'minecraft:grass_block', height: 1},
+      ],
+    };
+    return {
+      'minecraft:overworld': {
+        type: 'minecraft:overworld', generator: {type: 'minecraft:flat', settings: flat},
+      },
+      'minecraft:the_nether': {
+        type: 'minecraft:the_nether',
+        generator: {type: 'minecraft:noise', settings: 'minecraft:nether',
+          biome_source: {type: 'minecraft:multi_noise', preset: 'minecraft:nether'}},
+      },
+      'minecraft:the_end': {
+        type: 'minecraft:the_end',
+        generator: {type: 'minecraft:noise', settings: 'minecraft:end',
+          biome_source: {type: 'minecraft:the_end'}},
+      },
+    };
+  }
+
+  async function world(files, {folder, name, spawnX, spawnZ}) {
+    if (typeof folder !== 'string' || !/^[A-Za-z0-9_-]+$/.test(folder) ||
+        /^(con|prn|aux|nul|com\d|lpt\d)$/i.test(folder))
+      throw Error('无效的存档目录名');
+    if (typeof name !== 'string' || !name.trim()) throw Error('请填写存档名称');
+    if (![spawnX, spawnZ].every(n => Number.isInteger(n) && Math.abs(n) <= 29999984))
+      throw Error('无效的出生点');
+    if (typeof CompressionStream === 'undefined') throw Error('请使用支持 gzip 压缩的新版浏览器');
+    const data = {
+      DataVersion: 3465, version: 19133, LevelName: name, LastPlayed: BigInt(Date.now()),
+      Version: {Id: 3465, Name: '1.20.1', Series: 'main', Snapshot: false},
+      GameType: 1, Difficulty: 0, hardcore: false, allowCommands: true, initialized: true,
+      SpawnX: spawnX, SpawnY: 64, SpawnZ: spawnZ, SpawnAngle: 0,
+      Time: 6000n, DayTime: 6000n, DragonFight: {},
+      GameRules: {spawnRadius: '0', doMobSpawning: 'false', doDaylightCycle: 'false', doWeatherCycle: 'false'},
+      DataPacks: {Enabled: ['vanilla', 'file/redstone_lab'], Disabled: []},
+      enabled_features: ['minecraft:vanilla'],
+      WorldGenSettings: {seed: 0n, generate_features: false, bonus_chest: false, dimensions: dimensions()},
+    };
+    const stream = new Blob([nbt({Data: data})]).stream().pipeThrough(new CompressionStream('gzip'));
+    const level = new Uint8Array(await new Response(stream).arrayBuffer());
+    const entries = {[folder + '/level.dat']: level};
+    for (const [path, content] of Object.entries(files))
+      entries[folder + '/datapacks/redstone_lab/' + path] = content;
+    return zip(entries);
+  }
+
+  return {zip, world, crc32, openAssets};
+})();
+
+if (typeof module !== 'undefined') module.exports = MinecraftArchive;

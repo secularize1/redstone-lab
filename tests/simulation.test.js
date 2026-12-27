@@ -1,12 +1,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const { compileCircuit } = require('../simulation.js');
-
-const node = (id, type) => ({ id, type, name: id });
-const wire = (from, to, pin = 'A') => ({
-  from: { id: from, kind: 'out', name: 'Y' },
-  to: { id: to, kind: 'in', name: pin },
-});
+const { node, wire, adder } = require('./adder.js');
 
 test('all six gate truth tables, including intermediate values', () => {
   const expected = {
@@ -28,24 +23,7 @@ test('all six gate truth tables, including intermediate values', () => {
 });
 
 test('four-bit ripple-carry adder covers all 512 input combinations', () => {
-  const nodes = [node('Cin', 'INPUT')];
-  const wires = [];
-  let carry = 'Cin';
-  for (let bit = 0; bit < 4; bit++) {
-    const gate = (type, a, b) => {
-      const id = 'g' + nodes.length;
-      nodes.push(node(id, type));
-      wires.push(wire(a, id), wire(b, id, 'B'));
-      return id;
-    };
-    const a = 'A' + bit, b = 'B' + bit, sum = 'S' + bit;
-    nodes.push(node(a, 'INPUT'), node(b, 'INPUT'), node(sum, 'OUTPUT'));
-    const xor = gate('XOR', a, b);
-    wires.push(wire(gate('XOR', xor, carry), sum));
-    carry = gate('OR', gate('AND', a, b), gate('AND', xor, carry));
-  }
-  nodes.push(node('Cout', 'OUTPUT'));
-  wires.push(wire(carry, 'Cout'));
+  const {nodes, wires} = adder();
   const circuit = compileCircuit(nodes, wires);
   assert.deepEqual(circuit.issues, []);
   assert.deepEqual(circuit.inputs.map(n => n.id), ['Cin', 'A0', 'B0', 'A1', 'B1', 'A2', 'B2', 'A3', 'B3']);

@@ -205,12 +205,14 @@ function renderControls() {
     row.firstChild.textContent = n.name;
     const button = row.lastChild;
     button.setAttribute('aria-label', '切换输入 ' + n.name);
-    button.onclick = () => {
-      state.signals[n.id] = values[n.id] ? 0 : 1;
-      refreshSignals();
-    };
+    button.onclick = () => toggleInput(n.id);
     controlsEl.append(row);
   }
+}
+
+function toggleInput(id) {
+  state.signals[id] = values[id] ? 0 : 1;
+  refreshSignals();
 }
 
 // Only changes to the graph or the visible page require rebuilding the truth table.
@@ -354,7 +356,7 @@ function generateExpression(){const memo=new Map();function signal(id){if(memo.h
 function save() {
   const {nodes, wires, signals} = state;
   const project = {format: 'redstone-lab.editor.v1', nodes, wires, signals};
-  downloadText('redstone-circuit.rsl.json', JSON.stringify(project, null, 2));
+  download('redstone-circuit.rsl.json', JSON.stringify(project, null, 2));
 }
 
 function load(data) {
@@ -414,7 +416,7 @@ byId('loadBtn').onchange = async e => {
   finally { e.target.value = ''; }
 };
 document.addEventListener('keydown', e => {
-  if (e.target.closest('input,textarea,select,[contenteditable]')) return;
+  if (drawerBackdrop.classList.contains('open') || e.target.closest('input,textarea,select,[contenteditable]')) return;
   if (e.key === 'Escape') {
     if (state.activePort || wireDrag) cancelPort();
     else showTrace(null);
@@ -524,7 +526,7 @@ function centerCanvas(){const xs=state.nodes.map(n=>n.x),ys=state.nodes.map(n=>n
 const drawerBackdrop=byId('drawerBackdrop');
 function closeDrawers(){document.querySelectorAll('.drawer.open').forEach(x=>x.classList.remove('open'));drawerBackdrop.classList.remove('open')}
 function openDrawer(id){closeDrawers();byId(id).classList.add('open');drawerBackdrop.classList.add('open')}
-byId('layoutBtn').onclick=autoLayout;byId('centerBtn').onclick=centerCanvas;byId('apiBtn').onclick=()=>openDrawer('apiDrawer');byId('mcBtn').onclick=()=>openDrawer('mcDrawer');drawerBackdrop.onclick=closeDrawers;document.querySelectorAll('[data-close]').forEach(b=>b.onclick=closeDrawers);document.addEventListener('keydown',e=>{if(e.key==='Escape')closeDrawers()});
+byId('layoutBtn').onclick=autoLayout;byId('centerBtn').onclick=centerCanvas;byId('apiBtn').onclick=()=>openDrawer('apiDrawer');drawerBackdrop.onclick=closeDrawers;document.querySelectorAll('[data-close]').forEach(b=>b.onclick=closeDrawers);document.addEventListener('keydown',e=>{if(e.key==='Escape')closeDrawers()});
 const apiDefaults={url:'https://api.openai.com/v1/chat/completions',model:'gpt-4o-mini',key:''};
 function readApi(){try{return {...apiDefaults,...JSON.parse(localStorage.getItem('redstoneLab.api')||'{}')}}catch{return apiDefaults}}
 function hydrateApi(){const c=readApi();byId('apiUrl').value=c.url;byId('apiModel').value=c.model;byId('apiKey').value=c.key;}
@@ -532,10 +534,136 @@ function saveApi(){const c={url:byId('apiUrl').value.trim(),model:byId('apiModel
 byId('apiSave').onclick=saveApi;
 byId('apiTest').onclick=async()=>{saveApi();const c=readApi(),out=byId('apiStatus');if(!c.url||!c.key){out.textContent='请先填写接口 URL 和 API Key';out.style.color='#f6c85f';return}out.textContent='正在测试连接…';try{const r=await fetch(c.url,{method:'POST',headers:{'Content-Type':'application/json','Authorization':'Bearer '+c.key},body:JSON.stringify({model:c.model,messages:[{role:'user',content:'Reply with OK.'}],max_tokens:5})});if(!r.ok)throw Error('HTTP '+r.status);out.textContent='连接成功，接口返回正常';out.style.color='#72d9bf'}catch(e){out.textContent='连接失败 · '+e.message;out.style.color='#fb8c8c'}};
 function circuitManifest(){return {format:'redstone-lab.minecraft.bridge.v1',generatedAt:new Date().toISOString(),world:{coordinateSystem:'canvas-pixels',unit:'1 block = 1 grid cell'},nodes:state.nodes.map(n=>({id:n.id,type:n.type,name:n.name,x:n.x,y:n.y,signal:state.signals[n.id]||0})),wires:state.wires.map(w=>({from:w.from,to:w.to}))}}
-function downloadText(name,text,type='application/json'){const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([text],{type}));a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(a.href),500)}
-function hydrateMc(){try{const c=JSON.parse(localStorage.getItem('redstoneLab.minecraft')||'{}');byId('mcMode').value=c.mode||'export';byId('mcUrl').value=c.url||'';byId('mcToken').value=c.token||''}catch{}}
-function saveMc(){const c={mode:byId('mcMode').value,url:byId('mcUrl').value.trim(),token:byId('mcToken').value.trim()};localStorage.setItem('redstoneLab.minecraft',JSON.stringify(c));return c}
-byId('exportMcBtn').onclick=()=>{saveMc();downloadText('redstone-circuit.minecraft.json',JSON.stringify(circuitManifest(),null,2));byId('mcStatus').textContent='已导出 Minecraft 桥接工程';byId('status').textContent='已生成 Minecraft 工程'};
+function download(name, data, type = 'application/json') {
+  const link = document.createElement('a');
+  link.href = URL.createObjectURL(new Blob([data], {type}));
+  link.download = name;
+  link.click();
+  setTimeout(() => URL.revokeObjectURL(link.href), 1000);
+}
+let existingWorld = false, mcModel = null;
+function mcFeedback(message, warning = false) {
+  const feedback = byId('mcFeedback');
+  feedback.textContent = message;
+  feedback.classList.toggle('warning', warning);
+}
+
+function showMinecraft(existing) {
+  existingWorld = existing;
+  byId('mcNew').setAttribute('aria-pressed', String(!existing));
+  byId('mcExisting').setAttribute('aria-pressed', String(existing));
+  byId('mcWorldInfo').hidden = existing;
+  byId('mcPackInfo').hidden = !existing;
+  byId('mcDownload').textContent = existing ? '下载数据包 ZIP' : '下载存档 ZIP';
+  mcFeedback('');
+  try {
+    const {namespace, radius, pins} = Minecraft.layout(circuit, state.signals);
+    byId('mcSize').textContent = (radius * 2 + 1) + ' × 3 × 3 格';
+    byId('mcInputCount').textContent = circuit.inputs.length + ' 个拉杆 · 点击切换';
+    byId('mcOutputCount').textContent = circuit.outputs.length + ' 盏红石灯';
+    byId('mcPins').replaceChildren(...pins.map(({id, label, value, type}, index) => {
+      const pin = document.createElement('div');
+      pin.className = type === 'INPUT' ? 'mc-input' : 'mc-output';
+      pin.dataset.value = value;
+      const control = document.createElement(type === 'INPUT' ? 'button' : 'span');
+      if (type === 'INPUT') {
+        control.setAttribute('aria-label', '切换拉杆 ' + label);
+        control.setAttribute('aria-pressed', String(Boolean(value)));
+        control.onclick = () => {
+          toggleInput(id);
+          showMinecraft(existingWorld);
+          byId('mcPins').children[index].firstChild.focus({preventScroll: true});
+          if (existingWorld) mcFeedback('初始电平已更改，数据包编号和命令已更新。请重新下载。');
+        };
+      }
+      const caption = document.createElement('span');
+      caption.textContent = label;
+      control.append(caption);
+      if (mcModel) control.append(mcModel(type, value));
+      control.append(String(value));
+      pin.append(control);
+      return pin;
+    }));
+    const prefix = '/function ' + namespace + ':';
+    byId('mcPreviewCode').textContent = prefix + 'preview';
+    byId('mcPlaceCode').textContent = prefix + 'place';
+    byId('mcUndoCode').textContent = prefix + 'undo';
+    byId('mcDownload').disabled = byId('mcCommands').hidden = byId('mcPreview').hidden = false;
+  } catch (error) {
+    byId('mcDownload').disabled = byId('mcCommands').hidden = byId('mcPreview').hidden = true;
+    mcFeedback(state.nodes.length ? error.message : '先选择一个电路预设，或在工作台连接输入和输出。', true);
+  }
+}
+
+byId('mcBtn').onclick = () => {
+  showMinecraft(existingWorld);
+  openDrawer('mcDrawer');
+  byId('mcDrawer').scrollTop = 0;
+};
+byId('mcNew').onclick = () => showMinecraft(false);
+byId('mcExisting').onclick = () => showMinecraft(true);
+byId('mcChooseJar').onclick = () => byId('mcJar').click();
+byId('mcJar').onchange = async event => {
+  const file = event.target.files[0];
+  if (!file) return;
+  const status = byId('mcModelStatus'), button = byId('mcChooseJar');
+  event.target.value = '';
+  button.disabled = true;
+  status.textContent = '正在读取方块模型…';
+  try {
+    mcModel = await MinecraftModels.load(file);
+    button.textContent = '更换 JAR';
+    status.removeAttribute('title');
+    status.textContent = '原版模型 · 仅本次打开有效';
+    showMinecraft(existingWorld);
+  } catch (error) {
+    status.textContent = mcModel ? '更换失败，已保留上次的模型。' : '读取失败，请选择 1.20.1 客户端 JAR。';
+    status.title = error.message;
+  } finally {
+    button.disabled = false;
+  }
+};
+byId('mcCommands').addEventListener('click', async event => {
+  const id = event.target.dataset.copy;
+  if (!id) return;
+  const code = byId(id);
+  try {
+    await navigator.clipboard.writeText(code.textContent);
+    mcFeedback('已复制 ' + code.textContent);
+  } catch {
+    const range = document.createRange();
+    range.selectNodeContents(code);
+    window.getSelection().removeAllRanges();
+    window.getSelection().addRange(range);
+    mcFeedback('命令已选中，请手动复制。', true);
+  }
+});
+byId('mcDownload').onclick = async () => {
+  const button = byId('mcDownload');
+  button.disabled = true;
+  try {
+    const plan = Minecraft.layout(circuit, state.signals);
+    const files = Minecraft.pack(plan, !existingWorld);
+    if (existingWorld) {
+      download(plan.namespace + '.zip', MinecraftArchive.zip(files), 'application/zip');
+      mcFeedback('已生成数据包。请保留 ZIP 文件名，命令与文件名中的编号对应。');
+    } else {
+      const name = byId('mcName').value.trim();
+      const folder = 'Redstone_Lab_' + Date.now().toString(36);
+      const bytes = await MinecraftArchive.world(files, {name, folder, spawnX: 0, spawnZ: 0});
+      download(folder + '.zip', bytes, 'application/zip');
+      mcFeedback('已生成存档。请解压到 saves，避免合并同名文件夹。');
+    }
+  } catch (error) {
+    mcFeedback(error.message, true);
+  } finally {
+    button.disabled = false;
+  }
+};
+
+function hydrateMc(){try{const c=JSON.parse(localStorage.getItem('redstoneLab.minecraft')||'{}');byId('mcUrl').value=c.url||'';byId('mcToken').value=c.token||''}catch{}}
+function saveMc(){const c={url:byId('mcUrl').value.trim(),token:byId('mcToken').value.trim()};localStorage.setItem('redstoneLab.minecraft',JSON.stringify(c));return c}
+byId('exportMcBtn').onclick=()=>{saveMc();download('redstone-circuit.minecraft.json',JSON.stringify(circuitManifest(),null,2));byId('mcStatus').textContent='已导出 Minecraft 桥接工程';byId('status').textContent='已生成 Minecraft 工程'};
 byId('copyMcBtn').onclick=async()=>{try{await navigator.clipboard.writeText(JSON.stringify(circuitManifest(),null,2));byId('mcStatus').textContent='桥接 JSON 已复制'}catch{byId('mcStatus').textContent='复制失败，请使用导出文件'}};
 byId('sendMcBtn').onclick=async()=>{const c=saveMc(),out=byId('mcStatus');if(!c.url){out.textContent='请先填写桥接 URL';out.style.color='#f6c85f';return}out.textContent='正在发送…';try{const h={'Content-Type':'application/json'};if(c.token)h.Authorization='Bearer '+c.token;const r=await fetch(c.url.replace(/\/$/,'')+'/api/circuit/import',{method:'POST',headers:h,body:JSON.stringify(circuitManifest())});if(!r.ok)throw Error('HTTP '+r.status);out.textContent='发送成功，桥接服务已接收工程';out.style.color='#72d9bf'}catch(e){out.textContent='发送失败 · '+e.message+'。可先使用导出文件';out.style.color='#fb8c8c'}};
 function escapeHtml(text){return text.replace(/[&<>'"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;',"'":'&#39;','"':'&quot;'}[c]))}
