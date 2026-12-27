@@ -154,6 +154,11 @@ const Minecraft = (() => {
     const tick = [];
     if (newWorld) {
       tick.push('execute unless data storage ' + ns + ':state started run data modify storage ' + ns + ':state started set value 1b');
+      // New physical worlds already contain their blocks in region data. Mark
+      // them active when the player arrives so the installer does not reject
+      // the prebuilt structure as a collision. The fallback build path remains
+      // available if the region was removed or a user uses the pack elsewhere.
+      tick.push('execute if data storage ' + ns + ':state started unless data storage ' + ns + ':state active in minecraft:overworld positioned 0.5 64 4.5 if block ~ ~1 ~ minecraft:smooth_stone run data modify storage ' + ns + ':state active set value 1b');
       tick.push('execute if data storage ' + ns + ':state started unless data storage ' + ns + ':state active in minecraft:overworld positioned 0.5 64 4.5 if entity @a[distance=..96] run ' + call('build'));
       write('init', [call('build')]);
     }
