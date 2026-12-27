@@ -118,7 +118,7 @@ const Minecraft = (() => {
     const compiled = physical.compile(plan);
     const files = {
       'pack.mcmeta': json({pack: {pack_format: 15, description: 'Redstone Lab · physical redstone · ' + ns}}),
-      'redstone-physical-manifest.json': json({format: 'redstone-lab.physical.v1', namespace: ns, mode: compiled.mode, blocks: compiled.blocks, chain: compiled.chain, display: compiled.display || null}),
+      'redstone-physical-manifest.json': json({format: 'redstone-lab.physical.v1', namespace: ns, mode: compiled.mode, blocks: compiled.blocks, chain: compiled.chain}),
       ...(newWorld ? {'data/minecraft/tags/functions/tick.json': json({values: [ns + ':tick']})} : {}),
     };
     const call = name => 'function ' + ns + ':' + name;
