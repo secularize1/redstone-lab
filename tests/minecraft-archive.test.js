@@ -148,3 +148,17 @@ test('rejects unsafe paths, invalid folders and noninteger coordinates', async (
   await assert.rejects(world(pack, {...options, name: '  '}), /存档名称/);
   await assert.rejects(world(pack, {...options, spawnZ: 0.5}), /出生点/);
 });
+
+test('physical world export embeds region chunks with the redstone structure', async () => {
+  const manifest = JSON.stringify({format: 'redstone-lab.physical.v1', blocks: [
+    {x: 0, y: 1, z: 0, id: 'minecraft:smooth_stone', properties: {}},
+    {x: 1, y: 2, z: 0, id: 'minecraft:redstone_wire', properties: {}},
+  ]});
+  const files = unzip(await world({'redstone-physical-manifest.json': manifest}, {
+    folder: 'physical_test', name: 'Physical', spawnX: 0, spawnZ: 0,
+  }));
+  const region = files['physical_test/region/r.0.0.mca'];
+  assert.ok(region);
+  assert.equal(region.readUInt32BE(0) > 0, true);
+  assert.equal(region.readUInt8(3) > 0, true);
+});
