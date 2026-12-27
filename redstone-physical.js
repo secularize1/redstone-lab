@@ -715,6 +715,27 @@ const PhysicalRedstone = (() => {
       ? {...b, properties: {...connects(b), power: String(b.properties?.power ?? 0)}} : b);
   }
 
+  function validateElectricalContinuity(blocks) {
+    const map = new Map(blocks.map(b => [`${b.x},${b.y},${b.z}`, b]));
+    const get = (x, y, z) => map.get(`${x},${y},${z}`);
+    const conductive = item => item && ['minecraft:redstone_wire', 'minecraft:repeater', 'minecraft:comparator', 'minecraft:redstone_torch', 'minecraft:redstone_lamp', 'minecraft:lever'].includes(item.id);
+    for (const b of blocks) {
+      if (b.id === 'minecraft:redstone_wire') {
+        const neighbors = [[1, 0, 0], [-1, 0, 0], [0, 0, 1], [0, 0, -1], [0, 1, 0], [0, -1, 0]];
+        if (!neighbors.some(([dx, dy, dz]) => conductive(get(b.x + dx, b.y + dy, b.z + dz))))
+          throw Error('红石线路出现孤立红石粉：' + `${b.x},${b.y},${b.z}`);
+      }
+      if (b.id === 'minecraft:repeater') {
+        const facing = b.properties?.facing;
+        const axis = facing === 'east' ? [1, 0] : facing === 'west' ? [-1, 0] : facing === 'south' ? [0, 1] : [0, -1];
+        const before = get(b.x - axis[0], b.y, b.z - axis[1]);
+        const after = get(b.x + axis[0], b.y, b.z + axis[1]);
+        if (!conductive(before) || !conductive(after)) throw Error('中继器缺少完整前后线路：' + `${b.x},${b.y},${b.z}`);
+      }
+    }
+    return true;
+  }
+
   function compile(plan) {
     const {steps, pins} = plan;
     const byId = new Map(steps.map(s => [s.id, s]));
@@ -801,6 +822,6 @@ const PhysicalRedstone = (() => {
     return {mode: 'physical-linear-v1', blocks, chain: chain.map(s => ({id: s.id, type: s.type}))};
   }
 
-  return {block, notGate, validateBlocks, validateStructure, normalizeBlocks, compile, twoInputGate, twoInputDeMorgan, xorFourNor, halfAdder, fullAdder, rippleAdder, serialBinaryChain, expressionTree, outputBank};
+  return {block, notGate, validateBlocks, validateStructure, validateElectricalContinuity, normalizeBlocks, compile, twoInputGate, twoInputDeMorgan, xorFourNor, halfAdder, fullAdder, rippleAdder, serialBinaryChain, expressionTree, outputBank};
 })();
 if (typeof module !== 'undefined') module.exports = PhysicalRedstone;
