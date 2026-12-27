@@ -219,11 +219,85 @@ const PhysicalRedstone = (() => {
     return {mode: 'physical-half-adder-v1', blocks, chain: inputs.map(s => ({id: s.id, type: s.type})).concat([{id: xor.id, type: 'XOR'}, {id: and.id, type: 'AND'}, {id: sum.id, type: 'OUTPUT'}, {id: carry.id, type: 'OUTPUT'}])};
   }
 
+
+  function fullAdder(plan) {
+    const {steps, pins} = plan;
+    const inputs = steps.filter(s => s.type === 'INPUT');
+    const outputs = steps.filter(s => s.type === 'OUTPUT');
+    const gates = steps.filter(s => ['XOR', 'AND', 'OR'].includes(s.type));
+    if (inputs.length !== 3 || outputs.length !== 2 || gates.length !== 5 || steps.length !== 10) return null;
+    const inputIds = new Set(inputs.map(s => s.id));
+    const xorGates = gates.filter(s => s.type === 'XOR');
+    const andGates = gates.filter(s => s.type === 'AND');
+    const or = gates.find(s => s.type === 'OR');
+    if (xorGates.length !== 2 || andGates.length !== 2 || !or) return null;
+    const pair = (a, b) => new Set([a, b]);
+    const same = (xs, ys) => xs.length === ys.length && xs.every(x => ys.includes(x));
+    const firstXor = xorGates.find(g => g.sources?.length === 2 && g.sources.every(x => inputIds.has(x)));
+    const firstAnd = andGates.find(g => g.sources?.length === 2 && g.sources.every(x => inputIds.has(x)));
+    if (!firstXor || !firstAnd) return null;
+    const carryIn = inputs.find(i => !firstXor.sources.includes(i.id));
+    const secondXor = xorGates.find(g => g !== firstXor && same(g.sources, [firstXor.id, carryIn?.id]));
+    const secondAnd = andGates.find(g => g !== firstAnd && same(g.sources, [firstXor.id, carryIn?.id]));
+    if (!carryIn || !secondXor || !secondAnd || !same(or.sources || [], [firstAnd.id, secondAnd.id])) return null;
+    const sumOut = outputs.find(o => o.sources?.[0] === secondXor.id);
+    const carryOut = outputs.find(o => o.sources?.[0] === or.id);
+    if (!sumOut || !carryOut) return null;
+    const pinValue = id => Boolean(pins.find(p => p.id === id)?.value);
+    const a = pinValue(firstXor.sources[0]), b = pinValue(firstXor.sources[1]), cin = pinValue(carryIn.id);
+    const s1 = a !== b, c1 = a && b, sum = s1 !== cin, c2 = s1 && cin, cout = c1 || c2;
+    const p = id => ({id, type: id.startsWith('I') ? 'INPUT' : 'OUTPUT', x: 0, value: false, label: id});
+    const inputPins = firstXor.sources.map(id => pins.find(x => x.id === id)).concat(pins.find(x => x.id === carryIn.id));
+    const makeHalf = (ins, xor, andGate, sumId, carryId, sumValue, carryValue) => ({
+      ...plan,
+      pins: [...ins.map(id => ({id, type: 'INPUT', value: pinValue(id), label: id})),
+        {id: sumId, type: 'OUTPUT', value: sumValue, label: sumId},
+        {id: carryId, type: 'OUTPUT', value: carryValue, label: carryId}],
+      steps: [ins.map(id => ({id, type: 'INPUT', sources: []})), {...xor, sources: [...xor.sources]}, {...andGate, sources: [...andGate.sources]},
+        {id: sumId, type: 'OUTPUT', sources: [xor.id]}, {id: carryId, type: 'OUTPUT', sources: [andGate.id]}].flat(),
+    });
+    const h1 = halfAdder(makeHalf(firstXor.sources, firstXor, firstAnd, 'S1', 'C1', s1, c1));
+    const h2 = halfAdder(makeHalf([firstXor.id, carryIn.id], secondXor, secondAnd, sumOut.id, 'C2', sum, c2));
+    const orPlan = {...plan, pins: [
+      {id: 'C1', type: 'INPUT', value: c1, label: 'C1'}, {id: 'C2', type: 'INPUT', value: c2, label: 'C2'},
+      {id: carryOut.id, type: 'OUTPUT', value: cout, label: carryOut.id}],
+      steps: [{id: 'C1', type: 'INPUT', sources: []}, {id: 'C2', type: 'INPUT', sources: []},
+        {...or, sources: ['C1', 'C2']}, {id: carryOut.id, type: 'OUTPUT', sources: [or.id]}]};
+    const orLayout = twoInputGate(orPlan, 'OR');
+    if (!h1 || !h2 || !orLayout) return null;
+    const blocks = h1.blocks.filter(b => b.id !== 'minecraft:redstone_lamp');
+    for (const b of h2.blocks) {
+      if (b.id === 'minecraft:lever' || b.id === 'minecraft:redstone_lamp') continue;
+      addUnique(blocks, {...b, x: b.x + 40});
+    }
+    for (const b of orLayout.blocks) {
+      if (b.id === 'minecraft:lever') continue;
+      addUnique(blocks, {...b, x: b.x + 75});
+    }
+    addUnique(blocks, block(56, 1, 0, 'redstone_lamp', {lit: String(sum)}));
+    // Carry-in lever and its bus feed the second half-adder.
+    addUnique(blocks, block(35, 0, 4, 'smooth_stone'));
+    addUnique(blocks, block(35, 0, 5, 'lever', {face: 'wall', facing: 'south', powered: String(cin)}));
+    for (let x = 36; x <= 47; x++) wire(blocks, x, 4);
+    // S1 feeds the first input of the translated second half-adder.
+    for (let z = -1; z >= -4; z--) wire(blocks, 15, z);
+    for (let x = 16; x <= 41; x++) wire(blocks, x, -4);
+    // C1 and C2 feed the translated final OR gate on separate rows.
+    for (let z = -1; z >= -2; z--) wire(blocks, 30, z);
+    for (let x = 31; x <= 76; x++) wire(blocks, x, -2);
+    for (let z = 1; z <= 2; z++) wire(blocks, 70, z);
+    for (let x = 71; x <= 76; x++) wire(blocks, x, 2);
+    validateStructure(blocks);
+    return {mode: 'physical-full-adder-v1', blocks, chain: inputs.map(s => ({id: s.id, type: s.type})).concat(gates.map(s => ({id: s.id, type: s.type})), outputs.map(s => ({id: s.id, type: s.type}))) };
+  }
+
   function compile(plan) {
     const {steps, pins} = plan;
     const byId = new Map(steps.map(s => [s.id, s]));
     const outputs = steps.filter(s => s.type === 'OUTPUT');
     const inputs = steps.filter(s => s.type === 'INPUT');
+    const full = fullAdder(plan);
+    if (full) return full;
     const half = halfAdder(plan);
     if (half) return half;
     const terminal = outputs.length === 1 ? byId.get(outputs[0].sources?.[0]) : null;
@@ -293,6 +367,6 @@ const PhysicalRedstone = (() => {
     return {mode: 'physical-linear-v1', blocks, chain: chain.map(s => ({id: s.id, type: s.type}))};
   }
 
-  return {block, notGate, validateBlocks, validateStructure, compile, twoInputGate, twoInputDeMorgan, xorFourNor, halfAdder};
+  return {block, notGate, validateBlocks, validateStructure, compile, twoInputGate, twoInputDeMorgan, xorFourNor, halfAdder, fullAdder};
 })();
 if (typeof module !== 'undefined') module.exports = PhysicalRedstone;
