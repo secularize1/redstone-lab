@@ -233,3 +233,14 @@ test('physical compiler places independent outputs as an output bank', () => {
   assert.equal(result.blocks.filter(b => b.id === 'minecraft:redstone_lamp').length, 2);
   assert.equal(PhysicalRedstone.validateStructure(result.blocks), true);
 });
+
+test('electrical continuity validation rejects isolated dust and incomplete repeaters', () => {
+  assert.throws(() => PhysicalRedstone.validateElectricalContinuity([
+    {x: 0, y: 1, z: 0, id: 'minecraft:redstone_wire', properties: {}},
+  ]), /孤立红石粉/);
+  assert.throws(() => PhysicalRedstone.validateElectricalContinuity([
+    {x: 0, y: 0, z: 0, id: 'minecraft:smooth_stone', properties: {}},
+    {x: 0, y: 1, z: 0, id: 'minecraft:repeater', properties: {facing: 'east'}},
+    {x: 1, y: 0, z: 0, id: 'minecraft:smooth_stone', properties: {}},
+  ]), /中继器缺少/);
+});
