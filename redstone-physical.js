@@ -500,9 +500,9 @@ const PhysicalRedstone = (() => {
     return {mode: 'physical-serial-chain-v1', blocks, chain: chain.concat([{id: output.id, type: 'OUTPUT'}])};
   }
 
-  // Lower a fan-in expression tree. Shared/fan-out nodes are deliberately
-  // rejected here because they need a dedicated splitter and crossing policy.
-  // Every accepted branch is still wired with real redstone dust.
+  // Lower a fan-in expression tree with shared signal fan-out.
+  // Every accepted branch is wired with real redstone dust and color-coded
+  // module bases for easier inspection in the generated world.
   function expressionTree(plan) {
     const {steps, pins} = plan;
     const byId = new Map(steps.map(s => [s.id, s]));
@@ -511,7 +511,6 @@ const PhysicalRedstone = (() => {
     const inputs = new Set(steps.filter(s => s.type === 'INPUT'));
     if (outputs.length !== 1 || !outputs[0].sources || outputs[0].sources.length !== 1 || !gates.size) return null;
     const hasBranch = [...gates].some(g => (g.sources || []).map(id => byId.get(id)).filter(s => gates.has(s)).length > 1);
-    if (!hasBranch) return null;
     const root = byId.get(outputs[0].sources[0]);
     if (!root || !gates.has(root)) return null;
     const references = new Map(steps.map(s => [s, 0]));
@@ -520,8 +519,8 @@ const PhysicalRedstone = (() => {
       if (!step) return null;
       references.set(step, (references.get(step) || 0) + 1);
     }
-    for (const step of gates) if ((references.get(step) || 0) > 1) return null;
-    for (const step of inputs) if ((references.get(step) || 0) > 1) return null;
+    const hasFanout = [...references.values()].some(count => count > 1);
+    if (!hasBranch && !hasFanout) return null;
 
     const pinValue = id => Boolean(pins.find(p => p.id === id)?.value);
     const outputX = type => type === 'NOT' ? 3 : type === 'XOR' ? 15 : type === 'OR' ? 11 : type === 'NAND' ? 14 : 7;
@@ -573,14 +572,20 @@ const PhysicalRedstone = (() => {
     let rootSize;
     try { rootSize = size(root); } catch { return null; }
     const blocks = [], chain = [];
+    const builtOutputs = new Map();
     function addInput(step, x, z) {
-      addUnique(blocks, block(x, 0, z, 'smooth_stone'));
+      addUnique(blocks, block(x, 0, z, 'cyan_concrete'));
       addUnique(blocks, block(x, 0, z - 1, 'lever', {face: 'wall', facing: 'north', powered: String(pinValue(step.id))}));
       wire(blocks, x + 1, z);
       return {x: x + 1, z};
     }
     function build(step, baseX, centerZ) {
-      if (inputs.has(step)) return {x: addInput(step, baseX, centerZ).x, z: centerZ, width: 2, value: pinValue(step.id)};
+      if (builtOutputs.has(step)) return {...builtOutputs.get(step), width: measure.get(step).width};
+      if (inputs.has(step)) {
+        const result = {x: addInput(step, baseX, centerZ).x, z: centerZ, width: 2, value: pinValue(step.id)};
+        builtOutputs.set(step, result);
+        return result;
+      }
       const sources = step.sources.map(id => byId.get(id));
       const childSizes = sources.map(size);
       const parentX = step.type === 'NOT' ? baseX + childSizes[0].width + 10 : baseX + Math.max(childSizes[0].width, childSizes[1].width) + 10;
@@ -595,9 +600,12 @@ const PhysicalRedstone = (() => {
       if (!local) throw Error('物理红石门结构生成失败');
       const iz = inputZ(step.type), offsetZ = centerZ;
       const leverZs = step.type === 'NOT' ? [-1] : [iz - 1, -iz + 1];
+      const colors = {NOT: 'magenta', AND: 'lime', OR: 'orange', NAND: 'red', NOR: 'blue', XOR: 'purple'};
       for (const item of local) {
         if (item.id === 'minecraft:lever' && leverZs.includes(item.z)) continue;
-        addUnique(blocks, {...item, x: item.x + parentX, z: item.z + offsetZ});
+        const styled = item.id === 'minecraft:smooth_stone'
+          ? {...item, id: 'minecraft:' + colors[step.type] + '_concrete'} : item;
+        addUnique(blocks, {...styled, x: styled.x + parentX, z: styled.z + offsetZ});
       }
       const children = [first, second].filter(Boolean);
       children.forEach((child, i) => {
@@ -610,7 +618,9 @@ const PhysicalRedstone = (() => {
         wire(blocks, parentX, targetZ);
       });
       chain.push({id: step.id, type: step.type});
-      return {x: parentX + outputX(step.type), z: centerZ, width: parentX + gateWidth(step.type) - baseX, value: outValue};
+      const result = {x: parentX + outputX(step.type), z: centerZ, width: parentX + gateWidth(step.type) - baseX, value: outValue};
+      builtOutputs.set(step, result);
+      return result;
     }
     try { build(root, 0, 0); } catch { return null; }
     validateStructure(blocks);
