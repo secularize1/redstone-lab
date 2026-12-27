@@ -2,7 +2,19 @@
 
 Redstone Lab is an interactive logic-circuit learning and Minecraft redstone automation project.
 
-## Current status
+## Trace a signal
+
+Open [the workbench](index.html) in a modern browser. Simulation runs locally without a server or API key.
+
+1. Choose **半加器** (half adder) and click the truth-table row with both inputs set to 1.
+2. Click **C = 1** in the output panel. The canvas locates the carry output and highlights the AND gate and its two input wires. The sum is **S = 0**.
+3. Switch either input to 0. The carry drops to 0 and the sum becomes 1. Click any gate to inspect its inputs, or press **Esc** to clear the trace.
+
+Teal indicates 1, blue indicates 0 and a dashed orange wire indicates an unknown value (`?`). Unconnected inputs and feedback loops affect only their downstream branches. See **验证信息** for the affected ports or loop path. The simulator models combinational logic without propagation delays.
+
+Truth tables show up to 512 rows at a time. Saved `.rsl.json` projects retain input switch positions. Older projects without saved inputs start with all switches off.
+
+## Logic core
 
 The logic core is ready for frontend integration. It includes:
 
@@ -15,9 +27,13 @@ The logic core is ready for frontend integration. It includes:
 - Versioned JSON project files
 - FastAPI endpoints for development and integrations
 
-The browser workbench is being built on top of the same circuit model. Its first integrated release will include a canvas editor, live simulation, truth-table inspection, reusable presets, undo/redo, project import/export, and Minecraft export preparation.
-
 ## Development
+
+Both HTML entry points use the root `app.js`, `simulation.js` and `style.css`. Serve the repository root when using a static server. Run the simulator tests with Node.js 18 or later.
+
+```bash
+node --test tests/simulation.test.js
+```
 
 Python tests can be run with:
 
