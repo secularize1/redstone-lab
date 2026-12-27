@@ -97,6 +97,7 @@ const PhysicalRedstone = (() => {
       const z = i ? 2 : -2;
       addUnique(blocks, block(0, 0, z, 'smooth_stone'));
       addUnique(blocks, block(0, 0, z - (i ? -1 : 1), 'lever', {face: 'wall', facing: i ? 'south' : 'north', powered: String(Boolean(pin(input.id)?.value))}));
+      wire(blocks, 0, z);
       for (let x = 1; x <= 4; x++) wire(blocks, x, z);
       for (let zz = z; zz !== 0; zz += z > 0 ? -1 : 1) wire(blocks, 4, zz);
     }
@@ -137,6 +138,7 @@ const PhysicalRedstone = (() => {
       addUnique(blocks, block(0, 0, z, 'smooth_stone'));
       addUnique(blocks, block(0, 0, z + (i ? 1 : -1), 'lever', {face: 'wall', facing: i ? 'south' : 'north', powered: String(Boolean(pin(input.id)?.value))}));
       blocks.push(...notGate(3, 0, z));
+      wire(blocks, 0, z);
       for (let x = 1; x <= 2; x++) wire(blocks, x, z);
       for (let x = 4; x <= 6; x++) wire(blocks, x, z);
     }
@@ -181,6 +183,7 @@ const PhysicalRedstone = (() => {
       const z = i ? 4 : -4;
       addUnique(blocks, block(0, 0, z, 'smooth_stone'));
       addUnique(blocks, block(0, 0, z + (i ? 1 : -1), 'lever', {face: 'wall', facing: i ? 'south' : 'north', powered: String(Boolean(pin(input.id)?.value))}));
+      wire(blocks, 0, z);
       for (let x = 1; x <= 7; x++) wire(blocks, x, z);
     }
     norAt(4, 0); norAt(8, -4); norAt(8, 4); norAt(12, 0);
@@ -300,6 +303,7 @@ const PhysicalRedstone = (() => {
     // Carry-in lever and its bus feed the second half-adder.
     addUnique(blocks, block(35, 0, 4, 'smooth_stone'));
     addUnique(blocks, block(35, 0, 5, 'lever', {face: 'wall', facing: 'south', powered: String(cin)}));
+    wire(blocks, 35, 4);
     for (let x = 36; x <= 47; x++) wire(blocks, x, 4);
     // S1 feeds the first input of the translated second half-adder.
     for (let z = -1; z >= -4; z--) wire(blocks, 15, z);
@@ -598,6 +602,7 @@ const PhysicalRedstone = (() => {
     function addInput(step, x, z) {
       addUnique(blocks, block(x, 0, z, 'cyan_concrete'));
       addUnique(blocks, block(x, 0, z - 1, 'lever', {face: 'wall', facing: 'north', powered: String(pinValue(step.id))}));
+      wire(blocks, x, z);
       wire(blocks, x + 1, z);
       return {x: x + 1, z};
     }
@@ -771,6 +776,7 @@ const PhysicalRedstone = (() => {
         blocks.push(block(x, 0, 0, 'smooth_stone'));
         blocks.push(block(x, 0, -1, 'lever', {face: 'wall', facing: 'north', powered: String(Boolean(p?.value))}));
         blocks.push(block(x + 1, 0, 0, 'smooth_stone'));
+        blocks.push(block(x, 1, 0, 'redstone_wire'));
         blocks.push(block(x + 1, 1, 0, 'redstone_wire'));
       } else if (step.type === 'NOT') {
         blocks.push(...notGate(x, 0, 0));
