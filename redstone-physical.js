@@ -174,16 +174,36 @@ const PhysicalRedstone = (() => {
     return {mode: 'physical-xor-nor-v1', blocks, chain: inputs.map(s => ({id: s.id, type: s.type})).concat([{id: gate.id, type: 'XOR'}, {id: output.id, type: 'OUTPUT'}])};
   }
 
+
+  function appendPostInverter(result, anchor) {
+    const blocks = result.blocks.filter(b => !((b.x === anchor && b.y === 1 && b.z === 0 && b.id === 'minecraft:redstone_lamp') || (b.z === 0 && ((b.y === 0 && (b.x === anchor || b.x === anchor - 1)) || (b.y === 1 && b.x === anchor - 1)))));
+    blocks.push(...notGate(anchor, 0, 0));
+    for (let x = anchor + 2; x <= anchor + 3; x++) wire(blocks, x, 0);
+    addUnique(blocks, block(anchor + 4, 0, 0, 'smooth_stone'));
+    addUnique(blocks, block(anchor + 4, 1, 0, 'redstone_lamp', {lit: 'false'}));
+    validateStructure(blocks);
+    return {...result, mode: result.mode.replace('-v1', '-postnot-v1'), blocks};
+  }
+
   function compile(plan) {
     const {steps, pins} = plan;
     const byId = new Map(steps.map(s => [s.id, s]));
     const outputs = steps.filter(s => s.type === 'OUTPUT');
     const inputs = steps.filter(s => s.type === 'INPUT');
-    const twoInput = (steps.some(s => ['NOR', 'OR', 'AND', 'NAND', 'XOR'].includes(s.type))) && inputs.length === 2 && outputs.length === 1;
+    const terminal = outputs.length === 1 ? byId.get(outputs[0].sources?.[0]) : null;
+    const postNot = terminal?.type === 'NOT' && terminal.sources?.length === 1;
+    const gateForPost = postNot ? byId.get(terminal.sources[0]) : null;
+    const coreSteps = postNot ? steps.filter(s => s.id !== terminal.id).map(s => s.type === 'OUTPUT' ? {...s, sources: [gateForPost.id]} : s) : steps;
+    const corePlan = postNot ? {...plan, steps: coreSteps} : plan;
+    const twoInput = (coreSteps.some(s => ['NOR', 'OR', 'AND', 'NAND', 'XOR'].includes(s.type))) && inputs.length === 2 && outputs.length === 1;
     if (twoInput) {
-      const gate = steps.find(s => ['NOR', 'OR', 'AND', 'NAND', 'XOR'].includes(s.type));
-      const result = gate.type === 'XOR' ? xorFourNor(plan) : ['AND', 'NAND'].includes(gate.type) ? twoInputDeMorgan(plan, gate.type) : twoInputGate(plan, gate.type);
-      if (result) return result;
+      const gate = coreSteps.find(s => ['NOR', 'OR', 'AND', 'NAND', 'XOR'].includes(s.type));
+      const result = gate.type === 'XOR' ? xorFourNor(corePlan) : ['AND', 'NAND'].includes(gate.type) ? twoInputDeMorgan(corePlan, gate.type) : twoInputGate(corePlan, gate.type);
+      if (result) {
+        if (!postNot) return result;
+        const anchors = {NOR: 8, OR: 12, AND: 11, NAND: 15};
+        if (gate.type !== 'XOR' && anchors[gate.type]) return appendPostInverter(result, anchors[gate.type]);
+      }
     }
     if (inputs.length !== 1 || outputs.length !== 1)
       throw Error('物理红石首版只接受线性链路或双输入基础门电路（AND、OR、NAND、NOR、XOR）');
