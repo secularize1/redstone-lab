@@ -1,5 +1,7 @@
 const palette=["AND","OR","NOT","XOR","NAND","NOR","INPUT","OUTPUT"];
 const state = {nodes: [], wires: [], next: 1, signals: {}, activePort: null, selected: null};
+const view = {x: 0, y: 0};
+function applyView(){const t=`translate(${view.x}px,${view.y}px)`;nodesEl.style.transform=t;wiresEl.style.transform=t}
 const history = [], future = [];
 const byId = id => document.getElementById(id);
 const canvasEl = byId('canvas'), nodesEl = byId('nodes'), wiresEl = byId('wires');
@@ -42,9 +44,9 @@ function appendNode(type, x, y, name) {
 function addNode(type) {
   record();
   // Fill free space in the current viewport first, then pan to the next free row.
-  const left = canvasEl.scrollLeft + 20;
-  const right = Math.max(left, canvasEl.scrollLeft + canvasEl.clientWidth - 168);
-  let y = canvasEl.scrollTop + 20, x = left;
+  const left = -view.x + 20;
+  const right = left + canvasEl.clientWidth - 168;
+  let y = -view.y + 20, x = left;
   while (state.nodes.some(n => Math.abs(n.x - x) < 170 && Math.abs(n.y - y) < 105)) {
     x += 180;
     if (x > right) {
@@ -54,7 +56,7 @@ function addNode(type) {
   }
   appendNode(type, x, y);
   render();
-  canvasEl.scrollTop = Math.max(canvasEl.scrollTop, y + 112 - canvasEl.clientHeight);
+  applyView();
 }
 
 function portKey(id, kind, name) { return [id, kind, name].join(':'); }
@@ -62,8 +64,8 @@ function getPort(id, kind, name) {
   const el = ports.get(portKey(id, kind, name));
   if (!el) return null;
   const r = el.getBoundingClientRect(), c = canvasEl.getBoundingClientRect();
-  return {x: r.left - c.left + canvasEl.scrollLeft + r.width / 2,
-          y: r.top - c.top + canvasEl.scrollTop + r.height / 2};
+  return {x: r.left - c.left - view.x + r.width / 2,
+          y: r.top - c.top - view.y + r.height / 2};
 }
 function connect(a, b) {
   if (a.kind !== 'out' || b.kind !== 'in') return;
@@ -464,7 +466,7 @@ nodesEl.addEventListener('pointermove', e => {
 nodesEl.addEventListener('pointerup', () => { drag = null; });
 nodesEl.addEventListener('pointercancel', () => { drag = null; });
 let wireDrag=null;
-function pointFromEvent(e){const r=canvasEl.getBoundingClientRect();return{x:e.clientX-r.left+canvasEl.scrollLeft,y:e.clientY-r.top+canvasEl.scrollTop}}
+function pointFromEvent(e){const r=canvasEl.getBoundingClientRect();return{x:e.clientX-r.left-view.x,y:e.clientY-r.top-view.y}}
 function drawPreview(e){if(!wireDrag)return;const a=getPort(wireDrag.id,'out',wireDrag.name),b=pointFromEvent(e);if(!a)return;const mid=(a.x+b.x)/2;const path=document.createElementNS('http://www.w3.org/2000/svg','path');path.setAttribute('d',`M ${a.x} ${a.y} C ${mid} ${a.y}, ${mid} ${b.y}, ${b.x} ${b.y}`);path.setAttribute('class','wire preview');wiresEl.append(path)}
 function clearWirePreview(){wiresEl.querySelectorAll('.preview').forEach(x=>x.remove())}
 
@@ -522,7 +524,7 @@ render();
 
 
 function autoLayout(){if(!state.nodes.length)return;record();const level=Object.create(null);const inputs=state.nodes.filter(n=>n.type==='INPUT');inputs.forEach(n=>level[n.id]=0);for(let pass=0;pass<state.nodes.length+1;pass++)for(const n of state.nodes){if(level[n.id]!==undefined)continue;const incoming=state.wires.filter(w=>w.to.id===n.id).map(w=>level[w.from.id]).filter(x=>x!==undefined);if(incoming.length)level[n.id]=Math.max(...incoming)+1}state.nodes.forEach(n=>{if(level[n.id]===undefined)level[n.id]=0});const groups={};state.nodes.forEach(n=>(groups[level[n.id]]??=[]).push(n));Object.entries(groups).forEach(([l,group])=>{group.sort((a,b)=>a.y-b.y);const gap=Math.max(100,Math.min(150,1050/(group.length+1)));group.forEach((n,i)=>{n.x=45+Number(l)*205;n.y=35+(i+1)*gap})});render();byId('status').textContent='画布已按信号流向整理'}
-function centerCanvas(){const xs=state.nodes.map(n=>n.x),ys=state.nodes.map(n=>n.y);if(!xs.length)return;const cx=(Math.min(...xs)+Math.max(...xs)+148)/2,cy=(Math.min(...ys)+Math.max(...ys)+90)/2;canvasEl.scrollLeft=Math.max(0,cx-canvasEl.clientWidth/2);canvasEl.scrollTop=Math.max(0,cy-canvasEl.clientHeight/2);byId('status').textContent='已定位到电路主体'}
+function centerCanvas(){const xs=state.nodes.map(n=>n.x),ys=state.nodes.map(n=>n.y);if(!xs.length)return;const cx=(Math.min(...xs)+Math.max(...xs)+148)/2,cy=(Math.min(...ys)+Math.max(...ys)+90)/2;view.x=canvasEl.clientWidth/2-cx;view.y=canvasEl.clientHeight/2-cy;applyView();byId('status').textContent='已定位到电路主体'}
 const drawerBackdrop=byId('drawerBackdrop');
 function closeDrawers(){document.querySelectorAll('.drawer.open').forEach(x=>x.classList.remove('open'));drawerBackdrop.classList.remove('open')}
 function openDrawer(id){closeDrawers();byId(id).classList.add('open');drawerBackdrop.classList.add('open')}
@@ -546,6 +548,7 @@ function download(name, data, type = 'application/json') {
   setTimeout(() => URL.revokeObjectURL(link.href), 1000);
 }
 let existingWorld = false, mcModel = null;
+function builtInModel(type,value){const el=document.createElement('div');el.className='mc-fallback-model';el.textContent=type==='INPUT'?(value?'▣':'□'):(value?'●':'○');el.title=type==='INPUT'?'原版拉杆预览':'原版红石灯预览';return el}
 function mcFeedback(message, warning = false) {
   const feedback = byId('mcFeedback');
   feedback.textContent = message;
@@ -583,7 +586,7 @@ function showMinecraft(existing) {
       const caption = document.createElement('span');
       caption.textContent = label;
       control.append(caption);
-      if (mcModel) control.append(mcModel(type, value));
+      control.append(mcModel ? mcModel(type, value) : builtInModel(type, value));
       control.append(String(value));
       pin.append(control);
       return pin;
@@ -707,24 +710,17 @@ byId('chatSend').onclick=()=>{const input=byId('chatInput');if(!input.value.trim
 hydrateApi();
 hydrateMc();
 
-// Pointer capture keeps middle-button panning active outside the canvas.
+// Middle-button panning uses an unbounded viewport offset rather than scroll limits.
 let pan = null;
 canvasEl.addEventListener('pointerdown', e => {
   if (e.button !== 1 || e.target.closest('.node')) return;
-  pan = {pointerId: e.pointerId, x: e.clientX + canvasEl.scrollLeft, y: e.clientY + canvasEl.scrollTop};
-  canvasEl.setPointerCapture(e.pointerId);
-  canvasEl.classList.add('panning');
-  e.preventDefault();
+  pan = {pointerId:e.pointerId,x:e.clientX,y:e.clientY,vx:view.x,vy:view.y};
+  canvasEl.setPointerCapture(e.pointerId);canvasEl.classList.add('panning');e.preventDefault();
 });
 canvasEl.addEventListener('pointermove', e => {
   if (pan?.pointerId !== e.pointerId) return;
-  canvasEl.scrollTo(pan.x - e.clientX, pan.y - e.clientY);
+  view.x=pan.vx+e.clientX-pan.x;view.y=pan.vy+e.clientY-pan.y;applyView();
 });
-canvasEl.addEventListener('lostpointercapture', e => {
-  if (pan?.pointerId !== e.pointerId) return;
-  pan = null;
-  canvasEl.classList.remove('panning');
-});
-canvasEl.addEventListener('auxclick', e => {
-  if (e.button === 1) e.preventDefault();
-});
+canvasEl.addEventListener('lostpointercapture', e => {if(pan?.pointerId!==e.pointerId)return;pan=null;canvasEl.classList.remove('panning')});
+canvasEl.addEventListener('auxclick', e => {if(e.button===1)e.preventDefault()});
+applyView();
