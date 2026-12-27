@@ -102,3 +102,14 @@ test('physical compiler emits a shared-input half-adder layout', () => {
   assert.equal(result.blocks.filter(b => b.id === 'minecraft:redstone_lamp').length, 2);
   assert.equal(PhysicalRedstone.validateStructure(result.blocks), true);
 });
+
+test('physical compiler emits a three-input full-adder layout', () => {
+  const nodes = [node('A', 'INPUT'), node('B', 'INPUT'), node('Cin', 'INPUT'), node('XOR1', 'XOR'), node('XOR2', 'XOR'), node('AND1', 'AND'), node('AND2', 'AND'), node('OR', 'OR'), node('S', 'OUTPUT'), node('Cout', 'OUTPUT')];
+  const wires = [wire('A', 'XOR1'), wire('B', 'XOR1', 'B'), wire('A', 'AND1'), wire('B', 'AND1', 'B'), wire('XOR1', 'XOR2'), wire('Cin', 'XOR2', 'B'), wire('XOR1', 'AND2'), wire('Cin', 'AND2', 'B'), wire('XOR2', 'S'), wire('AND1', 'OR'), wire('AND2', 'OR', 'B'), wire('OR', 'Cout')];
+  const circuit = compileCircuit(nodes, wires);
+  const result = PhysicalRedstone.compile(layout(circuit, {A: 1, B: 0, Cin: 1}));
+  assert.equal(result.mode, 'physical-full-adder-v1');
+  assert.equal(result.blocks.filter(b => b.id === 'minecraft:lever').length, 3);
+  assert.equal(result.blocks.filter(b => b.id === 'minecraft:redstone_lamp').length, 2);
+  assert.equal(PhysicalRedstone.validateStructure(result.blocks), true);
+});
