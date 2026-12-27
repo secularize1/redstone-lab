@@ -11,6 +11,8 @@
 
 `INPUT + INPUT -> AND/OR/NAND/NOR/XOR -> OUTPUT`
 
+`INPUT + INPUT -> XOR( SUM ) + AND( CARRY )`
+
 它会拒绝其他多输入门、分支、汇合和环路，因此不会在物理模式下悄悄退回记分板模拟。生成的物理数据包只负责首次放置和撤销方块，电路运行依靠游戏中的红石更新。
 
 ## 后续编译顺序
