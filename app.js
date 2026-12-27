@@ -609,7 +609,8 @@ function showMinecraft(existing) {
   byId('mcExisting').setAttribute('aria-pressed', String(existing));
   byId('mcWorldInfo').hidden = existing;
   byId('mcPackInfo').hidden = !existing;
-  byId('mcDownload').textContent = existing ? '下载数据包 ZIP' : '下载存档 ZIP';
+  const physicalMode = mcMode?.value === 'physical';
+  byId('mcDownload').textContent = physicalMode ? (existing ? '下载物理红石数据包' : '下载物理红石存档') : (existing ? '下载数据包 ZIP' : '下载存档 ZIP');
   mcFeedback('');
   try {
     const {namespace, radius, pins, steps} = Minecraft.layout(circuit, state.signals);
