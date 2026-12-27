@@ -396,15 +396,16 @@ const PhysicalRedstone = (() => {
     const byId = new Map(steps.map(s => [s.id, s]));
     const inputs = steps.filter(s => s.type === 'INPUT');
     const outputs = steps.filter(s => s.type === 'OUTPUT');
-    const gates = steps.filter(s => ['AND', 'OR', 'NAND', 'NOR', 'XOR'].includes(s.type));
-    if (outputs.length !== 1 || gates.length < 2 || inputs.length !== gates.length + 1 ||
+    const gates = steps.filter(s => ['AND', 'OR', 'NAND', 'NOR', 'XOR', 'NOT'].includes(s.type));
+    const binaryCount = gates.filter(s => s.type !== 'NOT').length;
+    if (outputs.length !== 1 || gates.length < 2 || (gates.length === 2 && gates.some(s => s.type === 'NOT')) || inputs.length !== binaryCount + 1 ||
         steps.length !== inputs.length + gates.length + outputs.length) return null;
     const output = outputs[0];
     if (!output.sources || output.sources.length !== 1) return null;
     const gateSet = new Set(gates);
     const parents = new Map();
     for (const gate of gates) {
-      if (!gate.sources || gate.sources.length !== 2) return null;
+      if (!gate.sources || gate.sources.length !== (gate.type === 'NOT' ? 1 : 2)) return null;
       const gateParents = gate.sources.map(id => byId.get(id));
       if (gateParents.some(s => !s || (!gateSet.has(s) && s.type !== 'INPUT'))) return null;
       const upstreamGates = gateParents.filter(s => gateSet.has(s));
@@ -425,7 +426,8 @@ const PhysicalRedstone = (() => {
     const usedInputs = [];
     for (const gate of order) {
       const inputSources = gate.sources.map(id => byId.get(id)).filter(s => s?.type === 'INPUT');
-      if (inputSources.length !== (gate === order[0] ? 2 : 1)) return null;
+      const expectedInputs = gate.type === 'NOT' ? (gate === order[0] ? 1 : 0) : (gate === order[0] ? 2 : 1);
+      if (inputSources.length !== expectedInputs) return null;
       usedInputs.push(...inputSources);
     }
     if (new Set(usedInputs).size !== inputs.length) return null;
@@ -441,12 +443,21 @@ const PhysicalRedstone = (() => {
         {id: 'I2', type: 'INPUT', value: bValue, label: b},
         {id: 'O', type: 'OUTPUT', value: outValue, label: out},
       ];
+      if (type === 'NOT') {
+        const blocks = notGate(1, 0, 0);
+        addUnique(blocks, block(3, 0, 0, 'smooth_stone'));
+        addUnique(blocks, block(3, 1, 0, 'redstone_wire'));
+        addUnique(blocks, block(4, 0, 0, 'smooth_stone'));
+        addUnique(blocks, block(4, 1, 0, 'redstone_lamp', {lit: String(Boolean(outValue))}));
+        validateStructure(blocks);
+        return {mode: 'physical-not-tile-v1', blocks, chain: []};
+      }
       const tilePlan = {pins: tilePins, steps: base};
       const result = type === 'XOR' ? xorFourNor(tilePlan) : ['AND', 'NAND'].includes(type) ? twoInputDeMorgan(tilePlan, type) : twoInputGate(tilePlan, type);
       return result;
     };
-    const inputZ = type => type === 'XOR' ? -4 : ['AND', 'NAND'].includes(type) ? -3 : -2;
-    const outputX = type => type === 'XOR' ? 15 : type === 'OR' ? 11 : type === 'NAND' ? 14 : 7;
+    const inputZ = type => type === 'NOT' ? 0 : type === 'XOR' ? -4 : ['AND', 'NAND'].includes(type) ? -3 : -2;
+    const outputX = type => type === 'NOT' ? 3 : type === 'XOR' ? 15 : type === 'OR' ? 11 : type === 'NAND' ? 14 : 7;
     const width = type => outputX(type) + 1;
     const blocks = [], chain = [];
     let previous = null, nextOffset = 0;
@@ -456,15 +467,15 @@ const PhysicalRedstone = (() => {
       const second = inputSteps[0];
       const first = i === 0 ? inputSteps[0] : previous;
       const aValue = i === 0 ? pinValue(first.id) : Boolean(previous.value);
-      const bValue = pinValue(second.id);
-      const gateValue = gate.type === 'AND' ? aValue && bValue : gate.type === 'OR' ? aValue || bValue : gate.type === 'NAND' ? !(aValue && bValue) : gate.type === 'NOR' ? !(aValue || bValue) : aValue !== bValue;
-      const tile = tileFactory(gate.type, first.id, second.id, gate.id, aValue, bValue, gateValue);
+      const bValue = second ? pinValue(second.id) : false;
+      const gateValue = gate.type === 'NOT' ? !aValue : gate.type === 'AND' ? aValue && bValue : gate.type === 'OR' ? aValue || bValue : gate.type === 'NAND' ? !(aValue && bValue) : gate.type === 'NOR' ? !(aValue || bValue) : aValue !== bValue;
+      const tile = tileFactory(gate.type, first.id, second?.id || '', gate.id, aValue, bValue, gateValue);
       if (!tile) return null;
       const offset = nextOffset;
       for (const item of tile.blocks) {
         // For every tile after the first, I1 is the incoming bus. Remove only
         // that tile's first lever and leave its second input as a control.
-        const firstLeverZ = inputZ(gate.type) + (gate.type === 'XOR' ? 1 : 1);
+        const firstLeverZ = gate.type === 'NOT' ? -1 : inputZ(gate.type) + 1;
         if (i > 0 && item.id === 'minecraft:lever' && item.x === 0 && item.z === firstLeverZ) continue;
         addUnique(blocks, {...item, x: item.x + offset});
       }
@@ -519,7 +530,7 @@ const PhysicalRedstone = (() => {
       }
     }
     if (inputs.length !== 1 || outputs.length !== 1)
-      throw Error('物理红石暂不支持这种拓扑。当前支持线性 NOT 链、二输入基础门、串接多级二输入门，以及半加器、全加器和四位进位加法器');
+      throw Error('物理红石暂不支持这种拓扑或线性链路。当前支持线性 NOT 链、二输入基础门、串接多级二输入门，以及半加器、全加器和四位进位加法器');
     const chain = [];
     let current = outputs[0];
     while (current) {
