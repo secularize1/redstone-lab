@@ -16,6 +16,29 @@ const PhysicalRedstone = (() => {
     return true;
   }
 
+  function validateStructure(blocks) {
+    validateBlocks(blocks);
+    const map = new Map(blocks.map(b => [key(b), b]));
+    const has = (x, y, z) => map.has(`${x},${y},${z}`);
+    for (const b of blocks) {
+      if (b.id === 'minecraft:redstone_wire' && !has(b.x, b.y - 1, b.z))
+        throw Error('红石线缺少支撑方块：' + key(b));
+      if (b.id === 'minecraft:redstone_lamp' && !has(b.x, b.y - 1, b.z))
+        throw Error('红石灯缺少支撑方块：' + key(b));
+      if (b.id === 'minecraft:redstone_torch') {
+        const supported = b.y > 0 ? has(b.x, b.y - 1, b.z) : has(b.x - 1, b.y, b.z) || has(b.x + 1, b.y, b.z);
+        if (!supported) throw Error('红石火把缺少支撑方块：' + key(b));
+      }
+      if (b.id === 'minecraft:lever' && b.properties?.face === 'wall') {
+        const support = b.properties.facing === 'north' ? [b.x, b.y, b.z + 1] :
+          b.properties.facing === 'south' ? [b.x, b.y, b.z - 1] :
+          b.properties.facing === 'east' ? [b.x - 1, b.y, b.z] : [b.x + 1, b.y, b.z];
+        if (!has(...support)) throw Error('拉杆缺少附着方块：' + key(b));
+      }
+    }
+    return true;
+  }
+
   function notGate(x, y, z) {
     // The torch is mounted on the east face of the base block. Dust enters
     // from west and leaves east. Support blocks keep every dust cell grounded.
@@ -73,7 +96,7 @@ const PhysicalRedstone = (() => {
       const p = pin(output.id);
       addUnique(blocks, block(8, 1, 0, 'redstone_lamp', {lit: String(Boolean(p?.value))}));
     }
-    validateBlocks(blocks);
+    validateStructure(blocks);
     return {mode: 'physical-two-input-v1', blocks, chain: inputs.map(s => ({id: s.id, type: s.type})).concat([{id: gate.id, type}, {id: output.id, type: 'OUTPUT'}])};
   }
 
@@ -113,7 +136,7 @@ const PhysicalRedstone = (() => {
       addUnique(blocks, block(11, 0, 0, 'smooth_stone'));
       addUnique(blocks, block(11, 1, 0, 'redstone_lamp', {lit: String(Boolean(p?.value))}));
     }
-    validateBlocks(blocks);
+    validateStructure(blocks);
     return {mode: 'physical-demorgan-v1', blocks, chain: inputs.map(s => ({id: s.id, type: s.type})).concat([{id: gate.id, type}, {id: output.id, type: 'OUTPUT'}])};
   }
 
@@ -147,7 +170,7 @@ const PhysicalRedstone = (() => {
     for (let x = 14; x <= 15; x++) wire(blocks, x, 0);
     addUnique(blocks, block(16, 0, 0, 'smooth_stone'));
     addUnique(blocks, block(16, 1, 0, 'redstone_lamp', {lit: String(Boolean(p?.value))}));
-    validateBlocks(blocks);
+    validateStructure(blocks);
     return {mode: 'physical-xor-nor-v1', blocks, chain: inputs.map(s => ({id: s.id, type: s.type})).concat([{id: gate.id, type: 'XOR'}, {id: output.id, type: 'OUTPUT'}])};
   }
 
@@ -210,10 +233,10 @@ const PhysicalRedstone = (() => {
     for (let x = 1; x < maxX; x++) {
       if (!reserved.has(x) && !blocks.some(b => b.x === x && b.y === 1 && b.z === 0)) blocks.push(block(x, 1, 0, 'redstone_wire'));
     }
-    validateBlocks(blocks);
+    validateStructure(blocks);
     return {mode: 'physical-linear-v1', blocks, chain: chain.map(s => ({id: s.id, type: s.type}))};
   }
 
-  return {block, notGate, validateBlocks, compile, twoInputGate, twoInputDeMorgan, xorFourNor};
+  return {block, notGate, validateBlocks, validateStructure, compile, twoInputGate, twoInputDeMorgan, xorFourNor};
 })();
 if (typeof module !== 'undefined') module.exports = PhysicalRedstone;
