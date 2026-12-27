@@ -175,12 +175,12 @@ const PhysicalRedstone = (() => {
   }
 
 
-  function appendPostInverter(result, anchor) {
+  function appendPostInverter(result, anchor, value = false) {
     const blocks = result.blocks.filter(b => !((b.x === anchor && b.y === 1 && b.z === 0 && b.id === 'minecraft:redstone_lamp') || (b.z === 0 && ((b.y === 0 && (b.x === anchor || b.x === anchor - 1)) || (b.y === 1 && b.x === anchor - 1)))));
     blocks.push(...notGate(anchor, 0, 0));
     for (let x = anchor + 2; x <= anchor + 3; x++) wire(blocks, x, 0);
     addUnique(blocks, block(anchor + 4, 0, 0, 'smooth_stone'));
-    addUnique(blocks, block(anchor + 4, 1, 0, 'redstone_lamp', {lit: 'false'}));
+    addUnique(blocks, block(anchor + 4, 1, 0, 'redstone_lamp', {lit: String(Boolean(value))}));
     validateStructure(blocks);
     return {...result, mode: result.mode.replace('-v1', '-postnot-v1'), blocks};
   }
@@ -202,7 +202,7 @@ const PhysicalRedstone = (() => {
       if (result) {
         if (!postNot) return result;
         const anchors = {NOR: 8, OR: 12, AND: 11, NAND: 15};
-        if (gate.type !== 'XOR' && anchors[gate.type]) return appendPostInverter(result, anchors[gate.type]);
+        if (gate.type !== 'XOR' && anchors[gate.type]) return appendPostInverter(result, anchors[gate.type], pins.find(p => p.id === outputs[0].id)?.value);
       }
     }
     if (inputs.length !== 1 || outputs.length !== 1)
