@@ -698,6 +698,8 @@ byId('mcCommands').addEventListener('click', async event => {
 });
 byId('mcDownload').onclick = async () => {
   const button = byId('mcDownload');
+  const fallback = byId('mcFallback');
+  fallback.hidden = true;
   button.disabled = true;
   try {
     const plan = Minecraft.layout(circuit, state.signals);
@@ -715,6 +717,15 @@ byId('mcDownload').onclick = async () => {
     }
   } catch (error) {
     mcFeedback(error.message, true);
+    if ((mcMode?.value || 'datapack') === 'physical') {
+      fallback.hidden = false;
+      fallback.textContent = '改用数据包逻辑导出此复杂电路';
+      fallback.onclick = () => {
+        mcMode.value = 'datapack';
+        showMinecraft(existingWorld);
+        byId('mcDownload').click();
+      };
+    }
   } finally {
     button.disabled = false;
   }
