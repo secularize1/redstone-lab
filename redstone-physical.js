@@ -186,7 +186,7 @@ const PhysicalRedstone = (() => {
       if (result) return result;
     }
     if (inputs.length !== 1 || outputs.length !== 1)
-      throw Error('物理红石首版只接受线性链路或双输入基础门电路');
+      throw Error('物理红石首版只接受线性链路或双输入基础门电路（AND、OR、NAND、NOR、XOR）');
     const chain = [];
     let current = outputs[0];
     while (current) {
