@@ -1,6 +1,6 @@
 // Physical redstone compiler. This module emits real Minecraft blocks.
-// The first verified lowering deliberately targets a single, linear chain:
-// INPUT -> (NOT)* -> OUTPUT. Unsupported topologies fail closed.
+// The compiler emits real block manifests and fails closed on unsupported topologies.
+// Supported layouts are linear NOT chains and small two-input primitive gates.
 const PhysicalRedstone = (() => {
   const block = (x, y, z, id, properties = {}) => ({x, y, z, id: 'minecraft:' + id, properties});
   const key = b => `${b.x},${b.y},${b.z}`;
@@ -77,19 +77,59 @@ const PhysicalRedstone = (() => {
     return {mode: 'physical-two-input-v1', blocks, chain: inputs.map(s => ({id: s.id, type: s.type})).concat([{id: gate.id, type}, {id: output.id, type: 'OUTPUT'}])};
   }
 
+
+  function twoInputDeMorgan(plan, type) {
+    const {steps, pins} = plan;
+    const inputs = steps.filter(s => s.type === 'INPUT');
+    const gate = steps.find(s => s.type === type);
+    const output = steps.find(s => s.type === 'OUTPUT');
+    if (inputs.length !== 2 || !gate || !output || steps.length !== 4 ||
+        !gate.sources || gate.sources.length !== 2 || !gate.sources.every(id => inputs.some(i => i.id === id)) ||
+        !output.sources || output.sources.length !== 1 || output.sources[0] !== gate.id) return null;
+    const blocks = [], pin = id => pins.find(p => p.id === id);
+    for (const [i, input] of inputs.entries()) {
+      const z = i ? 3 : -3;
+      addUnique(blocks, block(0, 0, z, 'smooth_stone'));
+      addUnique(blocks, block(0, 0, z + (i ? 1 : -1), 'lever', {face: 'wall', facing: i ? 'south' : 'north', powered: String(Boolean(pin(input.id)?.value))}));
+      blocks.push(...notGate(3, 0, z));
+      for (let x = 1; x <= 2; x++) wire(blocks, x, z);
+      for (let x = 4; x <= 6; x++) wire(blocks, x, z);
+    }
+    // Join the two inverted inputs and feed a NOR. De Morgan gives AND.
+    for (let z = -3; z <= 3; z++) wire(blocks, 6, z);
+    addUnique(blocks, block(7, 0, 0, 'smooth_stone'));
+    addUnique(blocks, block(7, 1, 0, 'redstone_wire'));
+    addUnique(blocks, block(8, 0, 0, 'redstone_torch', {facing: 'east'}));
+    if (type === 'NAND') {
+      blocks.push(...notGate(11, 0, 0));
+      for (let x = 9; x <= 10; x++) wire(blocks, x, 0);
+      const p = pin(output.id);
+      for (let x = 12; x <= 14; x++) wire(blocks, x, 0);
+      addUnique(blocks, block(15, 0, 0, 'smooth_stone'));
+      addUnique(blocks, block(15, 1, 0, 'redstone_lamp', {lit: String(Boolean(p?.value))}));
+    } else {
+      for (let x = 9; x <= 10; x++) wire(blocks, x, 0);
+      const p = pin(output.id);
+      addUnique(blocks, block(11, 0, 0, 'smooth_stone'));
+      addUnique(blocks, block(11, 1, 0, 'redstone_lamp', {lit: String(Boolean(p?.value))}));
+    }
+    validateBlocks(blocks);
+    return {mode: 'physical-demorgan-v1', blocks, chain: inputs.map(s => ({id: s.id, type: s.type})).concat([{id: gate.id, type}, {id: output.id, type: 'OUTPUT'}])};
+  }
+
   function compile(plan) {
     const {steps, pins} = plan;
     const byId = new Map(steps.map(s => [s.id, s]));
     const outputs = steps.filter(s => s.type === 'OUTPUT');
     const inputs = steps.filter(s => s.type === 'INPUT');
-    const twoInput = (steps.some(s => s.type === 'NOR') || steps.some(s => s.type === 'OR')) && inputs.length === 2 && outputs.length === 1;
+    const twoInput = (steps.some(s => ['NOR', 'OR', 'AND', 'NAND'].includes(s.type))) && inputs.length === 2 && outputs.length === 1;
     if (twoInput) {
-      const gate = steps.find(s => s.type === 'NOR' || s.type === 'OR');
-      const result = twoInputGate(plan, gate.type);
+      const gate = steps.find(s => ['NOR', 'OR', 'AND', 'NAND'].includes(s.type));
+      const result = ['AND', 'NAND'].includes(gate.type) ? twoInputDeMorgan(plan, gate.type) : twoInputGate(plan, gate.type);
       if (result) return result;
     }
     if (inputs.length !== 1 || outputs.length !== 1)
-      throw Error('物理红石首版只接受线性链路或双输入 NOR/OR 电路');
+      throw Error('物理红石首版只接受线性链路或双输入基础门电路');
     const chain = [];
     let current = outputs[0];
     while (current) {
@@ -140,6 +180,6 @@ const PhysicalRedstone = (() => {
     return {mode: 'physical-linear-v1', blocks, chain: chain.map(s => ({id: s.id, type: s.type}))};
   }
 
-  return {block, notGate, validateBlocks, compile, twoInputGate};
+  return {block, notGate, validateBlocks, compile, twoInputGate, twoInputDeMorgan};
 })();
 if (typeof module !== 'undefined') module.exports = PhysicalRedstone;
