@@ -205,13 +205,16 @@ const PhysicalRedstone = (() => {
     if (!xorLayout || !andLayout) return null;
     const blocks = [...xorLayout.blocks];
     for (const b of andLayout.blocks) {
-      const z = b.z + 12;
+      const z = b.z === -3 ? -10 : b.z === 3 ? 10 : b.z;
       if (b.id === 'minecraft:lever') continue;
-      addUnique(blocks, {...b, z});
+      addUnique(blocks, {...b, x: b.x + 20, z});
     }
-    // Branch the two shared input buses down to the translated AND network.
-    for (let z = -4; z <= 9; z++) wire(blocks, 1, z);
-    for (let z = 4; z <= 15; z++) wire(blocks, 1, z);
+    // Branch the shared input buses into an isolated AND region. The two
+    // vertical branches stay on their own sides, so A and B never cross.
+    for (let z = -4; z >= -10; z--) wire(blocks, 1, z);
+    for (let z = 4; z <= 10; z++) wire(blocks, 1, z);
+    for (let x = 2; x <= 21; x++) wire(blocks, x, -10);
+    for (let x = 2; x <= 21; x++) wire(blocks, x, 10);
     validateStructure(blocks);
     return {mode: 'physical-half-adder-v1', blocks, chain: inputs.map(s => ({id: s.id, type: s.type})).concat([{id: xor.id, type: 'XOR'}, {id: and.id, type: 'AND'}, {id: sum.id, type: 'OUTPUT'}, {id: carry.id, type: 'OUTPUT'}])};
   }
