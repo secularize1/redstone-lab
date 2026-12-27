@@ -648,6 +648,52 @@ const PhysicalRedstone = (() => {
     return {mode: 'physical-expression-tree-v1', blocks, chain: chain.concat([{id: outputs[0].id, type: 'OUTPUT'}]), size: rootSize};
   }
 
+  // Place independent output trees side by side. Shared-input output banks are
+  // deferred to the global bus planner so this path never creates duplicate
+  // controls for one logical signal.
+  function outputBank(plan) {
+    const {steps, pins} = plan;
+    const byId = new Map(steps.map(s => [s.id, s]));
+    const outputs = steps.filter(s => s.type === 'OUTPUT');
+    if (outputs.length < 2) return null;
+    const roots = outputs.map(o => byId.get(o.sources?.[0])).filter(Boolean);
+    if (roots.length !== outputs.length || new Set(roots).size !== roots.length) return null;
+    const usedBy = new Map();
+    const collect = (step, set = new Set()) => {
+      if (!step || set.has(step)) return set;
+      set.add(step);
+      for (const id of step.sources || []) collect(byId.get(id), set);
+      return set;
+    };
+    const trees = roots.map(root => collect(root));
+    const all = new Set([...steps]);
+    const union = new Set(), inputRefs = new Map();
+    for (const tree of trees) {
+      for (const step of tree) {
+        if (union.has(step)) return null;
+        union.add(step);
+        if (step.type === 'INPUT') inputRefs.set(step, (inputRefs.get(step) || 0) + 1);
+      }
+    }
+    if (union.size !== all.size - outputs.length || [...inputRefs.values()].some(n => n > 1)) return null;
+    const blocks = [], chain = [];
+    let zOffset = 0;
+    for (let i = 0; i < outputs.length; i++) {
+      const tree = trees[i];
+      const subSteps = [...tree, outputs[i]];
+      const subPins = pins.filter(pin => subSteps.some(step => step.id === pin.id));
+      const result = compile({...plan, steps: subSteps, pins: subPins});
+      if (!result) return null;
+      const minZ = Math.min(...result.blocks.map(b => b.z)), maxZ = Math.max(...result.blocks.map(b => b.z));
+      const shift = zOffset - minZ;
+      for (const item of result.blocks) addUnique(blocks, {...item, z: item.z + shift});
+      chain.push(...result.chain.map(item => ({...item, bank: i})));
+      zOffset = shift + maxZ + 21;
+    }
+    validateStructure(blocks);
+    return {mode: 'physical-output-bank-v1', blocks, chain};
+  }
+
   function compile(plan) {
     const {steps, pins} = plan;
     const byId = new Map(steps.map(s => [s.id, s]));
@@ -660,6 +706,8 @@ const PhysicalRedstone = (() => {
     if (full) return full;
     const half = halfAdder(plan);
     if (half) return half;
+    const bank = outputBank(plan);
+    if (bank) return bank;
     const serial = serialBinaryChain(plan);
     if (serial) return serial;
     const tree = expressionTree(plan);
@@ -731,6 +779,6 @@ const PhysicalRedstone = (() => {
     return {mode: 'physical-linear-v1', blocks, chain: chain.map(s => ({id: s.id, type: s.type}))};
   }
 
-  return {block, notGate, validateBlocks, validateStructure, compile, twoInputGate, twoInputDeMorgan, xorFourNor, halfAdder, fullAdder, rippleAdder, serialBinaryChain, expressionTree};
+  return {block, notGate, validateBlocks, validateStructure, compile, twoInputGate, twoInputDeMorgan, xorFourNor, halfAdder, fullAdder, rippleAdder, serialBinaryChain, expressionTree, outputBank};
 })();
 if (typeof module !== 'undefined') module.exports = PhysicalRedstone;
