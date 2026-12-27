@@ -1,6 +1,7 @@
 // Vanilla Java 1.20.1. Everything is generated locally, including the tick function.
 const Minecraft = (() => {
   const archive = typeof module !== 'undefined' ? require('./minecraft-archive.js') : MinecraftArchive;
+  const physical = typeof module !== 'undefined' ? require('./redstone-physical.js') : PhysicalRedstone;
   const pos = (x, y, z) => [x, y, z].map(n => '~' + (n || '')).join(' ');
   const json = JSON.stringify;
 
@@ -112,7 +113,74 @@ const Minecraft = (() => {
     return lines;
   }
 
-  function pack(plan, newWorld = false) {
+  function physicalPack(plan, newWorld = false) {
+    const {namespace: ns} = plan;
+    const compiled = physical.compile(plan);
+    const files = {
+      'pack.mcmeta': json({pack: {pack_format: 15, description: 'Redstone Lab · physical redstone · ' + ns}}),
+      ...(newWorld ? {'data/minecraft/tags/functions/tick.json': json({values: [ns + ':tick']})} : {}),
+    };
+    const call = name => 'function ' + ns + ':' + name;
+    const storage = 'storage ' + ns + ':state ';
+    const active = 'data ' + storage + 'active';
+    const marker = 'type=minecraft:marker,tag=' + ns;
+    const posBlock = ({x, y, z, id, properties}) => {
+      const state = Object.entries(properties || {}).map(([k, v]) => k + '=' + v).join(',');
+      return 'setblock ' + pos(x, y, z) + ' ' + id + (state ? '[' + state + ']' : '') + ' keep';
+    };
+    const clearBlock = b => 'setblock ' + pos(b.x, b.y, b.z) + ' minecraft:air';
+    function write(name, lines) { files['data/' + ns + '/functions/' + name + '.mcfunction'] = lines.join('\n') + '\n'; }
+    const blocks = compiled.blocks;
+    const clearFlag = storage + 'clear';
+    const intactFlag = storage + 'intact';
+    const clearScan = [
+      'data modify ' + clearFlag + ' set value 1b',
+      ...blocks.map(b => 'execute unless block ' + pos(b.x, b.y, b.z) + ' minecraft:air run data modify ' + clearFlag + ' set value 0b'),
+      'execute unless data ' + storage + '{clear:1b} run tellraw @s ' + json({text: '目标区域存在方块，物理红石结构已取消放置。', color: 'red'}),
+      'execute unless data ' + storage + '{clear:1b} run return 0',
+      'data remove ' + clearFlag,
+    ];
+    const intactScan = [
+      'data modify ' + intactFlag + ' set value 1b',
+      ...blocks.map(b => 'execute unless block ' + pos(b.x, b.y, b.z) + ' ' + b.id + ' run data modify ' + intactFlag + ' set value 0b'),
+      'execute unless data ' + storage + '{intact:1b} run tellraw @s ' + json({text: '检测到物理红石结构被改动，已停止撤销以保护现场。', color: 'red'}),
+      'execute unless data ' + storage + '{intact:1b} run return 0',
+      'data remove ' + intactFlag,
+    ];
+    const tick = [];
+    if (newWorld) {
+      tick.push('execute unless data storage ' + ns + ':state started run data modify storage ' + ns + ':state started set value 1b');
+      tick.push('execute if data storage ' + ns + ':state started unless data storage ' + ns + ':state active in minecraft:overworld positioned 0.5 64 4.5 if entity @a[distance=..96] run ' + call('build'));
+      write('init', [call('build')]);
+    }
+    write('tick', tick.length ? tick : ['# physical redstone pack has no tick-time simulator']);
+    write('build', [
+      'execute if ' + active + ' run return 0',
+      ...clearScan,
+      'execute in minecraft:overworld summon minecraft:marker ~ ~ ~ {Tags:["' + ns + '"]}',
+      'execute as @e[type=minecraft:marker,tag=' + ns + ',distance=..0.01,limit=1] at @s run ' + call('install'),
+    ]);
+    write('install', [
+      'execute if ' + active + ' run return 0',
+      ...blocks.map(posBlock),
+      'data modify ' + storage + 'active set value 1b',
+      'tellraw @s ' + json({text: '已放置物理红石结构。此模式不依赖记分板计算。', color: 'green'}),
+    ]);
+    write('undo', [
+      'execute unless ' + active + ' run return 0',
+      ...intactScan,
+      ...blocks.slice().reverse().map(clearBlock),
+      'data remove ' + storage + 'active',
+      'kill @e[type=minecraft:marker,tag=' + ns + ',distance=..2]',
+      'tellraw @s ' + json({text: '已拆除物理红石结构。', color: 'green'}),
+    ]);
+    write('place', [call('build')]);
+    write('preview', ['tellraw @s ' + json({text: '物理红石预览请在游戏中执行 /' + call('place') + '。当前导出包含真实红石方块。', color: 'aqua'})]);
+    return files;
+  }
+
+  function pack(plan, newWorld = false, options = {}) {
+    if (options.mode === 'physical') return physicalPack(plan, newWorld);
     const {namespace: ns, radius} = plan;
     const files = {
       'pack.mcmeta': json({pack: {pack_format: 15, description: 'Redstone Lab · Java 1.20.1 · ' + ns}}),
@@ -257,7 +325,7 @@ const Minecraft = (() => {
     return files;
   }
 
-  return {layout, pack};
+  return {layout, pack, physicalPack};
 })();
 
 if (typeof module !== 'undefined') module.exports = Minecraft;
