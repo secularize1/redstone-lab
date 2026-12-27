@@ -182,3 +182,12 @@ test('physical compiler builds a multi-level XOR chain from real gate tiles', ()
   assert.equal(result.blocks.filter(b => b.id === 'minecraft:redstone_lamp').length, 2);
   assert.equal(PhysicalRedstone.validateStructure(result.blocks), true);
 });
+
+test('physical compiler supports a NOT tile inside a longer serial chain', () => {
+  const nodes = [node('A', 'INPUT'), node('B', 'INPUT'), node('C', 'INPUT'), node('X', 'XOR'), node('N', 'NOT'), node('G', 'AND'), node('Y', 'OUTPUT')];
+  const wires = [wire('A', 'X'), wire('B', 'X', 'B'), wire('X', 'N'), wire('N', 'G'), wire('C', 'G', 'B'), wire('G', 'Y')];
+  const circuit = compileCircuit(nodes, wires);
+  const result = PhysicalRedstone.compile(layout(circuit, {A: 1, B: 0, C: 1}));
+  assert.equal(result.mode, 'physical-serial-chain-v1');
+  assert.equal(PhysicalRedstone.validateStructure(result.blocks), true);
+});
