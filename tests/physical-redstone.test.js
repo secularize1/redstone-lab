@@ -90,3 +90,15 @@ test('post-inverter output lamp preserves the evaluated initial signal', () => {
   const lamp = result.blocks.find(b => b.id === 'minecraft:redstone_lamp');
   assert.equal(lamp.properties.lit, 'true');
 });
+
+test('physical compiler emits a shared-input half-adder layout', () => {
+  const circuit = compileCircuit([
+    node('A', 'INPUT'), node('B', 'INPUT'), node('S', 'XOR'), node('C', 'AND'),
+    node('SUM', 'OUTPUT'), node('CARRY', 'OUTPUT')
+  ], [wire('A', 'S'), wire('B', 'S', 'B'), wire('A', 'C'), wire('B', 'C', 'B'), wire('S', 'SUM'), wire('C', 'CARRY')]);
+  const result = PhysicalRedstone.compile(layout(circuit, {A: 1, B: 0}));
+  assert.equal(result.mode, 'physical-half-adder-v1');
+  assert.equal(result.blocks.filter(b => b.id === 'minecraft:lever').length, 2);
+  assert.equal(result.blocks.filter(b => b.id === 'minecraft:redstone_lamp').length, 2);
+  assert.equal(PhysicalRedstone.validateStructure(result.blocks), true);
+});
