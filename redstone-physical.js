@@ -29,13 +29,67 @@ const PhysicalRedstone = (() => {
     ];
   }
 
+
+  function addUnique(blocks, item) {
+    if (!blocks.some(b => b.x === item.x && b.y === item.y && b.z === item.z)) blocks.push(item);
+  }
+  function wire(blocks, x, z) {
+    addUnique(blocks, block(x, 0, z, 'smooth_stone'));
+    addUnique(blocks, block(x, 1, z, 'redstone_wire'));
+  }
+  function twoInputGate(plan, type) {
+    const {steps, pins} = plan;
+    const inputs = steps.filter(s => s.type === 'INPUT');
+    const gate = steps.find(s => s.type === type);
+    const output = steps.find(s => s.type === 'OUTPUT');
+    if (inputs.length !== 2 || !gate || !output || steps.length !== 4 ||
+        !gate.sources || gate.sources.length !== 2 || !gate.sources.every(id => inputs.some(i => i.id === id)) ||
+        !output.sources || output.sources.length !== 1 || output.sources[0] !== gate.id)
+      return null;
+    const blocks = [], pin = id => pins.find(p => p.id === id);
+    // Two levers approach a shared dust cell on top of the NOR base.
+    for (const [i, input] of inputs.entries()) {
+      const z = i ? 2 : -2;
+      addUnique(blocks, block(0, 0, z, 'smooth_stone'));
+      addUnique(blocks, block(0, 0, z - (i ? -1 : 1), 'lever', {face: 'wall', facing: i ? 'south' : 'north', powered: String(Boolean(pin(input.id)?.value))}));
+      for (let x = 1; x <= 4; x++) wire(blocks, x, z);
+      for (let zz = z; zz !== 0; zz += z > 0 ? -1 : 1) wire(blocks, 4, zz);
+    }
+    addUnique(blocks, block(4, 0, 0, 'smooth_stone'));
+    addUnique(blocks, block(4, 1, 0, 'redstone_wire'));
+    addUnique(blocks, block(5, 0, 0, 'redstone_torch', {facing: 'east'}));
+    if (type === 'OR') {
+      // NOR followed by a physical inverter.
+      blocks.push(...notGate(8, 0, 0));
+      for (let x = 6; x <= 7; x++) wire(blocks, x, 0);
+      wire(blocks, 9, 0);
+      addUnique(blocks, block(12, 0, 0, 'smooth_stone'));
+      const p = pin(output.id);
+      addUnique(blocks, block(12, 1, 0, 'redstone_lamp', {lit: String(Boolean(p?.value))}));
+      for (let x = 10; x <= 11; x++) wire(blocks, x, 0);
+    } else {
+      for (let x = 6; x <= 7; x++) wire(blocks, x, 0);
+      addUnique(blocks, block(8, 0, 0, 'smooth_stone'));
+      const p = pin(output.id);
+      addUnique(blocks, block(8, 1, 0, 'redstone_lamp', {lit: String(Boolean(p?.value))}));
+    }
+    validateBlocks(blocks);
+    return {mode: 'physical-two-input-v1', blocks, chain: inputs.map(s => ({id: s.id, type: s.type})).concat([{id: gate.id, type}, {id: output.id, type: 'OUTPUT'}])};
+  }
+
   function compile(plan) {
     const {steps, pins} = plan;
     const byId = new Map(steps.map(s => [s.id, s]));
     const outputs = steps.filter(s => s.type === 'OUTPUT');
     const inputs = steps.filter(s => s.type === 'INPUT');
+    const twoInput = (steps.some(s => s.type === 'NOR') || steps.some(s => s.type === 'OR')) && inputs.length === 2 && outputs.length === 1;
+    if (twoInput) {
+      const gate = steps.find(s => s.type === 'NOR' || s.type === 'OR');
+      const result = twoInputGate(plan, gate.type);
+      if (result) return result;
+    }
     if (inputs.length !== 1 || outputs.length !== 1)
-      throw Error('物理红石首版只接受一条输入到输出的单线电路');
+      throw Error('物理红石首版只接受线性链路或双输入 NOR/OR 电路');
     const chain = [];
     let current = outputs[0];
     while (current) {
@@ -86,6 +140,6 @@ const PhysicalRedstone = (() => {
     return {mode: 'physical-linear-v1', blocks, chain: chain.map(s => ({id: s.id, type: s.type}))};
   }
 
-  return {block, notGate, validateBlocks, compile};
+  return {block, notGate, validateBlocks, compile, twoInputGate};
 })();
 if (typeof module !== 'undefined') module.exports = PhysicalRedstone;
