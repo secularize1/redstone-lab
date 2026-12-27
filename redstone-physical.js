@@ -1,6 +1,6 @@
 // Physical redstone compiler. This module emits real Minecraft blocks.
 // The compiler emits real block manifests and fails closed on unsupported topologies.
-// Supported layouts are linear NOT chains and small two-input primitive gates.
+// Supported layouts include primitive gates, adders, and serial multi-level gate chains.
 const PhysicalRedstone = (() => {
   const block = (x, y, z, id, properties = {}) => ({x, y, z, id: 'minecraft:' + id, properties});
   const key = b => `${b.x},${b.y},${b.z}`;
@@ -519,22 +519,22 @@ const PhysicalRedstone = (() => {
       }
     }
     if (inputs.length !== 1 || outputs.length !== 1)
-      throw Error('物理红石首版只接受线性链路或双输入基础门电路（AND、OR、NAND、NOR、XOR）');
+      throw Error('物理红石暂不支持这种拓扑。当前支持线性 NOT 链、二输入基础门、串接多级二输入门，以及半加器、全加器和四位进位加法器');
     const chain = [];
     let current = outputs[0];
     while (current) {
       chain.unshift(current);
       if (current.type === 'INPUT') break;
       if (!current.sources || current.sources.length !== 1)
-        throw Error('物理红石首版只支持每个模块一个上游输入');
+        throw Error('物理红石线性链路要求每个模块只有一个上游输入');
       current = byId.get(current.sources[0]);
       if (!current) throw Error('物理红石链路不完整');
       if (chain.length > steps.length) throw Error('物理红石链路存在环路');
     }
     if (chain[0].type !== 'INPUT' || chain.some(s => !['INPUT', 'NOT', 'OUTPUT'].includes(s.type)))
-      throw Error('物理红石首版只支持 INPUT、NOT、OUTPUT');
+      throw Error('物理红石线性链路只支持 INPUT、NOT、OUTPUT');
     if (chain.length !== steps.length)
-      throw Error('物理红石首版要求所有模块都位于同一条链路上');
+      throw Error('物理红石线性链路要求所有模块都位于同一条链路上');
 
     const pin = id => pins.find(p => p.id === id);
     const blocks = [];
