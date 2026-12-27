@@ -550,7 +550,7 @@ function download(name, data, type = 'application/json') {
 let existingWorld = false, mcModel = null;
 const mcMode = byId('mcMode');
 if (mcMode) mcMode.onchange = () => {
-  const physical = mcMode.value === 'physical';
+  const physical = true;
   byId('mcDownload').textContent = physical ? (existingWorld ? '下载物理红石数据包' : '下载物理红石存档') : (existingWorld ? '下载数据包 ZIP' : '下载存档 ZIP');
   mcFeedback(physical ? '物理模式会拒绝尚未实现的拓扑，不会偷偷改用数据包模拟。' : '数据包模式会用记分板驱动面板。');
   if (typeof showMinecraft === 'function' && byId('mcDrawer').classList.contains('open')) showMinecraft(existingWorld);
@@ -609,7 +609,7 @@ function showMinecraft(existing) {
   byId('mcExisting').setAttribute('aria-pressed', String(existing));
   byId('mcWorldInfo').hidden = existing;
   byId('mcPackInfo').hidden = !existing;
-  const physicalMode = mcMode?.value === 'physical';
+  const physicalMode = true;
   byId('mcDownload').textContent = physicalMode ? (existing ? '下载物理红石数据包' : '下载物理红石存档') : (existing ? '下载数据包 ZIP' : '下载存档 ZIP');
   mcFeedback('');
   try {
@@ -698,12 +698,10 @@ byId('mcCommands').addEventListener('click', async event => {
 });
 byId('mcDownload').onclick = async () => {
   const button = byId('mcDownload');
-  const fallback = byId('mcFallback');
-  fallback.hidden = true;
   button.disabled = true;
   try {
     const plan = Minecraft.layout(circuit, state.signals);
-    const mode = mcMode?.value || 'datapack';
+    const mode = 'physical';
     const files = Minecraft.pack(plan, !existingWorld, {mode});
     if (existingWorld) {
       download(plan.namespace + '.zip', MinecraftArchive.zip(files), 'application/zip');
@@ -717,15 +715,6 @@ byId('mcDownload').onclick = async () => {
     }
   } catch (error) {
     mcFeedback(error.message, true);
-    if ((mcMode?.value || 'datapack') === 'physical') {
-      fallback.hidden = false;
-      fallback.textContent = '改用数据包逻辑导出此复杂电路';
-      fallback.onclick = () => {
-        mcMode.value = 'datapack';
-        showMinecraft(existingWorld);
-        byId('mcDownload').click();
-      };
-    }
   } finally {
     button.disabled = false;
   }
