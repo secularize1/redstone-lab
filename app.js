@@ -548,7 +548,55 @@ function download(name, data, type = 'application/json') {
   setTimeout(() => URL.revokeObjectURL(link.href), 1000);
 }
 let existingWorld = false, mcModel = null;
+const mcMode = byId('mcMode');
+if (mcMode) mcMode.onchange = () => {
+  const physical = mcMode.value === 'physical';
+  byId('mcDownload').textContent = physical ? (existingWorld ? '下载物理红石数据包' : '下载物理红石存档') : (existingWorld ? '下载数据包 ZIP' : '下载存档 ZIP');
+  mcFeedback(physical ? '物理模式会拒绝尚未实现的拓扑，不会偷偷改用数据包模拟。' : '数据包模式会用记分板驱动面板。');
+  if (typeof showMinecraft === 'function' && byId('mcDrawer').classList.contains('open')) showMinecraft(existingWorld);
+};
 function builtInModel(type,value){const el=document.createElement('div');el.className='mc-fallback-model';el.textContent=type==='INPUT'?(value?'▣':'□'):(value?'●':'○');el.title=type==='INPUT'?'原版拉杆预览':'原版红石灯预览';return el}
+function renderPhysicalPreview(plan) {
+  const box = byId('mcPhysicalPreview');
+  if (!box) return;
+  box.hidden = mcMode?.value !== 'physical';
+  if (box.hidden) return;
+  try {
+    const result = PhysicalRedstone.compile(plan);
+    const blocks = result.blocks;
+    const minX = Math.min(...blocks.map(b => b.x)), minZ = Math.min(...blocks.map(b => b.z));
+    const maxX = Math.max(...blocks.map(b => b.x)), maxZ = Math.max(...blocks.map(b => b.z));
+    const scale = 24;
+    const stage = document.createElement('div');
+    stage.className = 'voxel-stage';
+    stage.style.width = Math.max(420, (maxX - minX + 2) * scale) + 'px';
+    stage.style.height = Math.max(180, (maxZ - minZ + 2) * scale) + 'px';
+    for (const block of blocks) {
+      const el = document.createElement('div');
+      el.className = 'voxel ' + block.id.split(':').at(-1);
+      el.title = block.id + ' · (' + block.x + ', ' + block.y + ', ' + block.z + ')';
+      el.style.left = ((block.x - minX) * scale + 12) + 'px';
+      el.style.top = ((block.z - minZ) * scale + 16 - block.y * 7) + 'px';
+      el.style.zIndex = 100 + block.y * 10 - block.z;
+      stage.append(el);
+    }
+    box.replaceChildren();
+    const head = document.createElement('div');
+    head.className = 'preview-head';
+    head.innerHTML = '<b>物理方块预览</b><span>' + result.mode + ' · ' + blocks.length + ' 个方块</span>';
+    box.append(head, stage);
+    const note = document.createElement('div');
+    note.className = 'preview-note';
+    note.textContent = '预览直接读取导出方块清单。红色是红石线，橙色是火把，金色是红石灯，灰色是支撑方块。';
+    box.append(note);
+  } catch (error) {
+    box.replaceChildren();
+    const note = document.createElement('div');
+    note.className = 'preview-note';
+    note.textContent = '当前电路暂时没有可用的物理布局 · ' + error.message;
+    box.append(note);
+  }
+}
 function mcFeedback(message, warning = false) {
   const feedback = byId('mcFeedback');
   feedback.textContent = message;
@@ -564,7 +612,7 @@ function showMinecraft(existing) {
   byId('mcDownload').textContent = existing ? '下载数据包 ZIP' : '下载存档 ZIP';
   mcFeedback('');
   try {
-    const {namespace, radius, pins} = Minecraft.layout(circuit, state.signals);
+    const {namespace, radius, pins, steps} = Minecraft.layout(circuit, state.signals);
     byId('mcSize').textContent = (radius * 2 + 1) + ' × 3 × 3 格';
     byId('mcInputCount').textContent = circuit.inputs.length + ' 个拉杆 · 点击切换';
     byId('mcOutputCount').textContent = circuit.outputs.length + ' 盏红石灯';
@@ -596,7 +644,9 @@ function showMinecraft(existing) {
     byId('mcPlaceCode').textContent = prefix + 'place';
     byId('mcUndoCode').textContent = prefix + 'undo';
     byId('mcDownload').disabled = byId('mcCommands').hidden = byId('mcPreview').hidden = false;
+    renderPhysicalPreview({namespace, radius, pins, steps});
   } catch (error) {
+    if (byId('mcPhysicalPreview')) byId('mcPhysicalPreview').hidden = true;
     byId('mcDownload').disabled = byId('mcCommands').hidden = byId('mcPreview').hidden = true;
     mcFeedback(state.nodes.length ? error.message : '先选择一个电路预设，或在工作台连接输入和输出。', true);
   }
@@ -650,16 +700,17 @@ byId('mcDownload').onclick = async () => {
   button.disabled = true;
   try {
     const plan = Minecraft.layout(circuit, state.signals);
-    const files = Minecraft.pack(plan, !existingWorld);
+    const mode = mcMode?.value || 'datapack';
+    const files = Minecraft.pack(plan, !existingWorld, {mode});
     if (existingWorld) {
       download(plan.namespace + '.zip', MinecraftArchive.zip(files), 'application/zip');
-      mcFeedback('已生成数据包。请保留 ZIP 文件名，命令与文件名中的编号对应。');
+      mcFeedback(mode === 'physical' ? '已生成包含真实红石方块的物理结构数据包。它不依赖记分板计算。' : '已生成数据包。请保留 ZIP 文件名，命令与文件名中的编号对应。');
     } else {
       const name = byId('mcName').value.trim();
       const folder = 'Redstone_Lab_' + Date.now().toString(36);
       const bytes = await MinecraftArchive.world(files, {name, folder, spawnX: 0, spawnZ: 0});
       download(folder + '.zip', bytes, 'application/zip');
-      mcFeedback('已生成存档。请解压到 saves，避免合并同名文件夹。');
+      mcFeedback(mode === 'physical' ? '已生成包含真实红石方块的物理红石存档。请解压到 saves，避免合并同名文件夹。' : '已生成存档。请解压到 saves，避免合并同名文件夹。');
     }
   } catch (error) {
     mcFeedback(error.message, true);
