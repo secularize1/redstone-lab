@@ -117,15 +117,49 @@ const PhysicalRedstone = (() => {
     return {mode: 'physical-demorgan-v1', blocks, chain: inputs.map(s => ({id: s.id, type: s.type})).concat([{id: gate.id, type}, {id: output.id, type: 'OUTPUT'}])};
   }
 
+
+  function xorFourNor(plan) {
+    const {steps, pins} = plan;
+    const inputs = steps.filter(s => s.type === 'INPUT');
+    const gate = steps.find(s => s.type === 'XOR');
+    const output = steps.find(s => s.type === 'OUTPUT');
+    if (inputs.length !== 2 || !gate || !output || steps.length !== 4 || !gate.sources || gate.sources.length !== 2 ||
+        !gate.sources.every(id => inputs.some(i => i.id === id)) || !output.sources || output.sources[0] !== gate.id) return null;
+    const blocks = [], pin = id => pins.find(p => p.id === id);
+    const norAt = (x, z) => {
+      addUnique(blocks, block(x, 0, z, 'smooth_stone'));
+      addUnique(blocks, block(x, 1, z, 'redstone_wire'));
+      addUnique(blocks, block(x + 1, 0, z, 'redstone_torch', {facing: 'east'}));
+      wire(blocks, x + 2, z);
+    };
+    for (const [i, input] of inputs.entries()) {
+      const z = i ? 4 : -4;
+      addUnique(blocks, block(0, 0, z, 'smooth_stone'));
+      addUnique(blocks, block(0, 0, z + (i ? 1 : -1), 'lever', {face: 'wall', facing: i ? 'south' : 'north', powered: String(Boolean(pin(input.id)?.value))}));
+      for (let x = 1; x <= 7; x++) wire(blocks, x, z);
+    }
+    norAt(4, 0); norAt(8, -4); norAt(8, 4); norAt(12, 0);
+    for (let z = -4; z <= 4; z++) wire(blocks, 3, z);
+    for (let z = -4; z <= 4; z++) wire(blocks, 7, z);
+    for (let z = -4; z <= 0; z++) wire(blocks, 11, z);
+    for (let z = 0; z <= 4; z++) wire(blocks, 11, z);
+    const p = pin(output.id);
+    for (let x = 14; x <= 15; x++) wire(blocks, x, 0);
+    addUnique(blocks, block(16, 0, 0, 'smooth_stone'));
+    addUnique(blocks, block(16, 1, 0, 'redstone_lamp', {lit: String(Boolean(p?.value))}));
+    validateBlocks(blocks);
+    return {mode: 'physical-xor-nor-v1', blocks, chain: inputs.map(s => ({id: s.id, type: s.type})).concat([{id: gate.id, type: 'XOR'}, {id: output.id, type: 'OUTPUT'}])};
+  }
+
   function compile(plan) {
     const {steps, pins} = plan;
     const byId = new Map(steps.map(s => [s.id, s]));
     const outputs = steps.filter(s => s.type === 'OUTPUT');
     const inputs = steps.filter(s => s.type === 'INPUT');
-    const twoInput = (steps.some(s => ['NOR', 'OR', 'AND', 'NAND'].includes(s.type))) && inputs.length === 2 && outputs.length === 1;
+    const twoInput = (steps.some(s => ['NOR', 'OR', 'AND', 'NAND', 'XOR'].includes(s.type))) && inputs.length === 2 && outputs.length === 1;
     if (twoInput) {
-      const gate = steps.find(s => ['NOR', 'OR', 'AND', 'NAND'].includes(s.type));
-      const result = ['AND', 'NAND'].includes(gate.type) ? twoInputDeMorgan(plan, gate.type) : twoInputGate(plan, gate.type);
+      const gate = steps.find(s => ['NOR', 'OR', 'AND', 'NAND', 'XOR'].includes(s.type));
+      const result = gate.type === 'XOR' ? xorFourNor(plan) : ['AND', 'NAND'].includes(gate.type) ? twoInputDeMorgan(plan, gate.type) : twoInputGate(plan, gate.type);
       if (result) return result;
     }
     if (inputs.length !== 1 || outputs.length !== 1)
@@ -180,6 +214,6 @@ const PhysicalRedstone = (() => {
     return {mode: 'physical-linear-v1', blocks, chain: chain.map(s => ({id: s.id, type: s.type}))};
   }
 
-  return {block, notGate, validateBlocks, compile, twoInputGate, twoInputDeMorgan};
+  return {block, notGate, validateBlocks, compile, twoInputGate, twoInputDeMorgan, xorFourNor};
 })();
 if (typeof module !== 'undefined') module.exports = PhysicalRedstone;
