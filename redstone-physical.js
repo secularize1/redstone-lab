@@ -341,8 +341,10 @@ const PhysicalRedstone = (() => {
     const stepName = id => byId.get(id)?.name || id;
     const inputs = steps.filter(s => s.type === 'INPUT');
     const outputs = steps.filter(s => s.type === 'OUTPUT');
-    if (inputs.length !== 9 || outputs.length !== 5 || !byName.has('Cin')) return null;
-    for (let i = 0; i < 4; i++) {
+    const bitNumbers = [...byName.keys()].flatMap(name => { const match = /^A(\d+)$/.exec(name); return match ? [Number(match[1])] : []; });
+    const width = bitNumbers.length ? Math.max(...bitNumbers) + 1 : 0;
+    if (width < 1 || width > 8 || inputs.length !== 1 + width * 2 || outputs.length !== 1 + width || !byName.has('Cin')) return null;
+    for (let i = 0; i < width; i++) {
       if (!['A' + i, 'B' + i, 'XOR' + i, 'SUM' + i, 'AND' + i + 'a', 'AND' + i + 'b', 'OR' + i, 'S' + i].every(id => byName.has(id))) return null;
     }
     if (!byName.has('Cout')) return null;
@@ -353,7 +355,7 @@ const PhysicalRedstone = (() => {
     };
     const blocks = [], chain = [];
     let carry = inputValue('Cin');
-    for (let i = 0; i < 4; i++) {
+    for (let i = 0; i < width; i++) {
       const carryLabel = 'CarryIn' + i;
       const aLabel = 'A' + i, bLabel = 'B' + i;
       const firstXor = byName.get('XOR' + i);
@@ -397,11 +399,11 @@ const PhysicalRedstone = (() => {
         // Every bit keeps its A/B controls. Only the carry-in lever is replaced
         // by the physical bus from the preceding bit.
         if (i > 0 && b0.id === 'minecraft:lever' && b0.x === 35 && b0.z === 5) continue;
-        if (b0.id === 'minecraft:redstone_lamp' && b0.x === 87 && i < 3) continue;
+        if (b0.id === 'minecraft:redstone_lamp' && b0.x === 87 && i < width - 1) continue;
         addUnique(blocks, {...b0, x: b0.x + offset});
       }
       chain.push(...tile.chain.map(x => ({...x, id: x.id + '_bit' + i})));
-      if (i < 3) {
+      if (i < width - 1) {
         const outX = offset + 86;
         const nextCarryX = offset + 100 + 40;
         signalPath(blocks, outX, 0, outX, 6);
