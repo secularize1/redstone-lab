@@ -288,9 +288,8 @@ const PhysicalRedstone = (() => {
     for (let z = 1; z <= 2; z++) wire(blocks, 70, z);
     for (let x = 71; x <= 76; x++) wire(blocks, x, 2);
     validateStructure(blocks);
-    const display = addDisplayFrame(blocks, [56, 87], 2);
     validateStructure(blocks);
-    return {mode: 'physical-full-adder-v1', blocks, chain: inputs.map(s => ({id: s.id, type: s.type})).concat(gates.map(s => ({id: s.id, type: s.type})), outputs.map(s => ({id: s.id, type: s.type}))), display };
+    return {mode: 'physical-full-adder-v1', blocks, chain: inputs.map(s => ({id: s.id, type: s.type})).concat(gates.map(s => ({id: s.id, type: s.type})), outputs.map(s => ({id: s.id, type: s.type}))) };
   }
 
 
@@ -308,40 +307,69 @@ const PhysicalRedstone = (() => {
 
   function rippleAdder(plan) {
     const {steps, pins} = plan;
+    // Presets created by the editor use generated IDs (n1, n2, ...). Their
+    // stable labels are the signal names, so topology matching must resolve
+    // every source through both the ID and the display name.
     const byId = new Map(steps.map(s => [s.id, s]));
+    const byName = new Map(steps.map(s => [s.name || s.id, s]));
+    const stepName = id => byId.get(id)?.name || id;
     const inputs = steps.filter(s => s.type === 'INPUT');
     const outputs = steps.filter(s => s.type === 'OUTPUT');
-    if (inputs.length !== 9 || outputs.length !== 5 || !byId.has('Cin')) return null;
+    if (inputs.length !== 9 || outputs.length !== 5 || !byName.has('Cin')) return null;
     for (let i = 0; i < 4; i++) {
-      if (!['A' + i, 'B' + i, 'XOR' + i, 'SUM' + i, 'AND' + i + 'a', 'AND' + i + 'b', 'OR' + i, 'S' + i].every(id => byId.has(id))) return null;
+      if (!['A' + i, 'B' + i, 'XOR' + i, 'SUM' + i, 'AND' + i + 'a', 'AND' + i + 'b', 'OR' + i, 'S' + i].every(id => byName.has(id))) return null;
     }
-    if (!byId.has('Cout')) return null;
-    const inputValue = id => Boolean(pins.find(p => p.id === id)?.value);
+    if (!byName.has('Cout')) return null;
+
+    const inputValue = label => {
+      const pin = pins.find(p => p.id === label || p.label === label);
+      return Boolean(pin?.value);
+    };
     const blocks = [], chain = [];
     let carry = inputValue('Cin');
     for (let i = 0; i < 4; i++) {
-      const carryId = 'CarryIn' + i;
-      const carryStep = {id: carryId, type: 'INPUT', sources: []};
-      const aId = 'A' + i, bId = 'B' + i;
-      const firstXor = byId.get('XOR' + i), firstAnd = byId.get('AND' + i + 'a');
-      const secondXor = byId.get('SUM' + i), secondAnd = byId.get('AND' + i + 'b');
-      const orGate = byId.get('OR' + i), sumOut = byId.get('S' + i);
-      const replaceCarry = g => ({...g, sources: g.sources.map(x => x === (i ? 'OR' + (i - 1) : 'Cin') ? carryId : x)});
+      const carryLabel = 'CarryIn' + i;
+      const aLabel = 'A' + i, bLabel = 'B' + i;
+      const firstXor = byName.get('XOR' + i);
+      const firstAnd = byName.get('AND' + i + 'a');
+      const secondXor = byName.get('SUM' + i);
+      const secondAnd = byName.get('AND' + i + 'b');
+      const orGate = byName.get('OR' + i);
+      const sumOut = byName.get('S' + i);
+      const sourceLabel = id => stepName(id);
+      const remapFirst = id => sourceLabel(id) === aLabel ? aLabel : sourceLabel(id) === bLabel ? bLabel : sourceLabel(id);
+      const remapCarry = id => sourceLabel(id) === (i ? 'OR' + (i - 1) : 'Cin') ? carryLabel : sourceLabel(id);
+      const xor1Id = 'XOR1_' + i, xor2Id = 'XOR2_' + i;
+      const and1Id = 'AND1_' + i, and2Id = 'AND2_' + i, orId = 'OR_' + i;
+      const carryStep = {id: carryLabel, type: 'INPUT', sources: []};
       const tileSteps = [
-        {id: aId, type: 'INPUT', sources: []}, {id: bId, type: 'INPUT', sources: []}, carryStep,
-        {...firstXor, sources: [...firstXor.sources]}, {...secondXor, sources: replaceCarry(secondXor).sources},
-        {...firstAnd, sources: [...firstAnd.sources]}, {...secondAnd, sources: replaceCarry(secondAnd).sources},
-        {...orGate, sources: [...orGate.sources]}, {id: sumOut.id, type: 'OUTPUT', sources: [secondXor.id]}, {id: 'CarryOut' + i, type: 'OUTPUT', sources: [orGate.id]},
+        {id: aLabel, type: 'INPUT', sources: []},
+        {id: bLabel, type: 'INPUT', sources: []},
+        carryStep,
+        {...firstXor, id: xor1Id, sources: firstXor.sources.map(remapFirst)},
+        {...secondXor, id: xor2Id, sources: secondXor.sources.map(id => sourceLabel(id) === sourceLabel(firstXor.id) ? xor1Id : remapCarry(id))},
+        {...firstAnd, id: and1Id, sources: firstAnd.sources.map(remapFirst)},
+        {...secondAnd, id: and2Id, sources: secondAnd.sources.map(id => sourceLabel(id) === sourceLabel(firstXor.id) ? xor1Id : remapCarry(id))},
+        {...orGate, id: orId, sources: [and1Id, and2Id]},
+        {id: sumOut.id, type: 'OUTPUT', sources: [xor2Id]},
+        {id: 'CarryOut' + i, type: 'OUTPUT', sources: [orId]},
       ];
-      const a = inputValue(aId), b = inputValue(bId), s1 = a !== b, c1 = a && b;
+      const a = inputValue(aLabel), b = inputValue(bLabel);
+      const s1 = a !== b, c1 = a && b;
       const sum = s1 !== carry, c2 = s1 && carry, cout = c1 || c2;
-      const tilePins = [aId, bId, carryId].map(id => ({id, type: 'INPUT', value: id === carryId ? carry : inputValue(id), label: id})).concat([
-        {id: sumOut.id, type: 'OUTPUT', value: sum, label: sumOut.id}, {id: 'CarryOut' + i, type: 'OUTPUT', value: cout, label: 'CarryOut' + i},
-      ]);
+      const tilePins = [
+        {id: aLabel, type: 'INPUT', value: a, label: aLabel},
+        {id: bLabel, type: 'INPUT', value: b, label: bLabel},
+        {id: carryLabel, type: 'INPUT', value: carry, label: carryLabel},
+        {id: sumOut.id, type: 'OUTPUT', value: sum, label: sumOut.name || sumOut.id},
+        {id: 'CarryOut' + i, type: 'OUTPUT', value: cout, label: 'CarryOut' + i},
+      ];
       const tile = fullAdder({...plan, pins: tilePins, steps: tileSteps});
       if (!tile) return null;
       const offset = i * 100;
       for (const b0 of tile.blocks) {
+        // Every bit keeps its A/B controls. Only the carry-in lever is replaced
+        // by the physical bus from the preceding bit.
         if (i > 0 && b0.id === 'minecraft:lever' && b0.x === 35 && b0.z === 5) continue;
         if (b0.id === 'minecraft:redstone_lamp' && b0.x === 87 && i < 3) continue;
         addUnique(blocks, {...b0, x: b0.x + offset});
@@ -356,14 +384,14 @@ const PhysicalRedstone = (() => {
       }
       carry = cout;
     }
-    const display = addDisplayFrame(blocks, [56, 156, 256, 356, 387].map(x => x), 2);
     validateStructure(blocks);
-    return {mode: 'physical-ripple-adder-v1', blocks, chain, display};
+    return {mode: 'physical-ripple-adder-v1', blocks, chain};
   }
 
   function compile(plan) {
     const {steps, pins} = plan;
     const byId = new Map(steps.map(s => [s.id, s]));
+    const byName = new Map(steps.map(s => [s.name || s.id, s]));
     const outputs = steps.filter(s => s.type === 'OUTPUT');
     const inputs = steps.filter(s => s.type === 'INPUT');
     const ripple = rippleAdder(plan);
