@@ -82,3 +82,11 @@ test('physical compiler supports a primitive gate followed by NOT', () => {
   assert.ok(result.blocks.some(b => b.id === 'minecraft:redstone_lamp'));
   assert.equal(PhysicalRedstone.validateStructure(result.blocks), true);
 });
+
+test('post-inverter output lamp preserves the evaluated initial signal', () => {
+  const circuit = compileCircuit([node('A', 'INPUT'), node('B', 'INPUT'), node('G', 'OR'), node('N', 'NOT'), node('Y', 'OUTPUT')],
+    [wire('A', 'G'), wire('B', 'G', 'B'), wire('G', 'N'), wire('N', 'Y')]);
+  const result = PhysicalRedstone.compile(layout(circuit, {A: 0, B: 0}));
+  const lamp = result.blocks.find(b => b.id === 'minecraft:redstone_lamp');
+  assert.equal(lamp.properties.lit, 'true');
+});
