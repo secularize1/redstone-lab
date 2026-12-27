@@ -33,7 +33,7 @@ Choose **新建存档**, name the world and click **下载存档 ZIP**. Extract 
 
 Each pack ID supports one panel per world. Editing the circuit or changing initial inputs can change the ID. Use the commands matching the downloaded ZIP filename. To move or remove a panel, stand within 96 blocks and run **撤销**. If a block check fails, load the entire panel and restore any altered blocks before retrying. After successful removal, you can place it elsewhere or exit the world and remove the ZIP.
 
-**Keep the data pack installed while using the panel.** The default mode evaluates logic gates with scoreboard commands and drives real redstone lamps. An opt-in physical mode exports a real linear INPUT -> NOT -> OUTPUT chain and two-input AND/OR/NAND/NOR/XOR layouts with levers, dust, torches, and lamps. Other multi-input gates and branching layouts are rejected until their redstone lowering is implemented. **高级选项** retains the JSON and HTTP bridge for custom integrations.
+**Keep the data pack installed while using the panel.** The default mode evaluates logic gates with scoreboard commands and drives real redstone lamps. An opt-in physical mode exports a real linear INPUT -> NOT -> OUTPUT chain and two-input AND/OR/NAND/NOR/XOR layouts and a shared-input half-adder with levers, dust, torches, and lamps. Other multi-input gates and branching layouts are rejected until their redstone lowering is implemented. **高级选项** retains the JSON and HTTP bridge for custom integrations.
 
 ## Logic core
 
