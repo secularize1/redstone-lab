@@ -22,6 +22,14 @@ test('all seven gate truth tables, including intermediate values', () => {
   }
 });
 
+test('MUX2 selects A when S is zero and B when S is one', () => {
+  const circuit = compileCircuit([node('A', 'INPUT'), node('B', 'INPUT'), node('S', 'INPUT'), node('M', 'MUX2'), node('Y', 'OUTPUT')],
+    [wire('A', 'M'), wire('B', 'M', 'B'), wire('S', 'M', 'S'), wire('M', 'Y')]);
+  assert.deepEqual(circuit.issues, []);
+  assert.equal(circuit.evaluate({A: 1, B: 0, S: 0}).Y, 1);
+  assert.equal(circuit.evaluate({A: 1, B: 0, S: 1}).Y, 0);
+});
+
 test('four-bit ripple-carry adder covers all 512 input combinations', () => {
   const {nodes, wires} = adder();
   const circuit = compileCircuit(nodes, wires);
