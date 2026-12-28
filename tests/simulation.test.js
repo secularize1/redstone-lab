@@ -3,9 +3,9 @@ const assert = require('node:assert/strict');
 const { compileCircuit } = require('../simulation.js');
 const { node, wire, adder } = require('./adder.js');
 
-test('all six gate truth tables, including intermediate values', () => {
+test('all seven gate truth tables, including intermediate values', () => {
   const expected = {
-    AND: '0001', OR: '0111', NOT: '1100', XOR: '0110', NAND: '1110', NOR: '1000',
+    AND: '0001', OR: '0111', NOT: '1100', XOR: '0110', XNOR: '1001', NAND: '1110', NOR: '1000',
   };
   for (const [type, truth] of Object.entries(expected)) {
     const nodes = [node('Y', 'OUTPUT'), node('g', type), node('a', 'INPUT'), node('b', 'INPUT')];
