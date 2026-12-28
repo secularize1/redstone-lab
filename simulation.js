@@ -6,6 +6,7 @@ const defs = {
   AND:    { inputs: ['A', 'B'], outputs: ['Y'], run: (a, b) => a & b },
   OR:     { inputs: ['A', 'B'], outputs: ['Y'], run: (a, b) => a | b },
   XOR:    { inputs: ['A', 'B'], outputs: ['Y'], run: (a, b) => a ^ b },
+  XNOR:   { inputs: ['A', 'B'], outputs: ['Y'], run: (a, b) => 1 - (a ^ b) },
   NAND:   { inputs: ['A', 'B'], outputs: ['Y'], run: (a, b) => 1 - (a & b) },
   NOR:    { inputs: ['A', 'B'], outputs: ['Y'], run: (a, b) => 1 - (a | b) },
 };
