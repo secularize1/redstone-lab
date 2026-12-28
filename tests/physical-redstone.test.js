@@ -111,6 +111,18 @@ test('post-inverter output lamp preserves the evaluated initial signal', () => {
   assert.equal(lamp.properties.lit, 'true');
 });
 
+test('physical DECODER2 module expands into four real output lanes', () => {
+  const nodes = [node('A', 'INPUT'), node('B', 'INPUT'), node('D', 'DECODER2'), node('Y0', 'OUTPUT'), node('Y1', 'OUTPUT'), node('Y2', 'OUTPUT'), node('Y3', 'OUTPUT')];
+  const wires = [wire('A', 'D'), wire('B', 'D', 'B')];
+  for (let i = 0; i < 4; i++) wires.push({from: {id: 'D', kind: 'out', name: 'Y' + i}, to: {id: 'Y' + i, kind: 'in', name: 'A'}});
+  const circuit = compileCircuit(nodes, wires);
+  assert.deepEqual(circuit.issues, []);
+  const result = PhysicalRedstone.compile(layout(circuit, {A: 1, B: 0}));
+  assert.equal(result.mode, 'physical-decoder2-v1');
+  assert.equal(result.blocks.filter(block => block.id === 'minecraft:redstone_lamp').length >= 4, true);
+  assert.equal(PhysicalRedstone.validateElectricalContinuity(result.blocks), true);
+});
+
 test('physical MUX2 module expands into real gate circuitry', () => {
   const circuit = compileCircuit([node('A', 'INPUT'), node('B', 'INPUT'), node('S', 'INPUT'), node('M', 'MUX2'), node('Y', 'OUTPUT')],
     [wire('A', 'M'), wire('B', 'M', 'B'), wire('S', 'M', 'S'), wire('M', 'Y')]);
@@ -123,7 +135,7 @@ test('physical MUX2 module expands into real gate circuitry', () => {
 });
 
 test('physical module catalog dispatches reusable adder modules', () => {
-  assert.deepEqual(Object.keys(PhysicalRedstone.moduleCatalog), ['MUX2', 'HALF_ADDER', 'FULL_ADDER', 'RIPPLE_ADDER']);
+  assert.deepEqual(Object.keys(PhysicalRedstone.moduleCatalog), ['MUX2', 'DECODER2', 'HALF_ADDER', 'FULL_ADDER', 'RIPPLE_ADDER']);
   const circuit = compileCircuit([node('A', 'INPUT'), node('B', 'INPUT'), node('X', 'XOR'), node('C', 'AND'), node('S', 'OUTPUT'), node('K', 'OUTPUT')],
     [wire('A', 'X'), wire('B', 'X', 'B'), wire('A', 'C'), wire('B', 'C', 'B'), wire('X', 'S'), wire('C', 'K')]);
   const result = PhysicalRedstone.compileModule('HALF_ADDER', layout(circuit, {A: 1, B: 0}));
