@@ -8,8 +8,8 @@ const Minecraft = (() => {
   function layout(circuit, signals) {
     const {inputs, outputs, issues, steps} = circuit;
     if (issues.length) throw Error('请先修复电路 · ' + issues[0]);
-    if (inputs.length + outputs.length > 32 || steps.length > 512)
-      throw Error('单个面板最多支持 32 个输入输出端和 512 个模块。请拆分电路后导出。');
+    if (inputs.length + outputs.length > 64 || steps.length > 512)
+      throw Error('单个面板最多支持 64 个输入输出端和 512 个模块。请拆分电路后导出。');
     const values = circuit.evaluate(signals);
     const pins = [...inputs, ...outputs].map(({name, id, type}, i, all) => ({
       id, type, x: all.length - 1 - 2 * i, value: values[id],
