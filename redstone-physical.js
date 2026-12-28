@@ -757,11 +757,34 @@ const PhysicalRedstone = (() => {
     return true;
   }
 
+  function mux2(plan) {
+    const {steps, pins} = plan;
+    const byId = new Map(steps.map(step => [step.id, step]));
+    const mux = steps.find(step => step.type === 'MUX2');
+    const output = steps.find(step => step.type === 'OUTPUT');
+    if (!mux || !output || steps.filter(step => step.type === 'MUX2').length !== 1 || steps.filter(step => step.type === 'OUTPUT').length !== 1 ||
+        !mux.sources || mux.sources.length !== 3 || output.sources?.[0] !== mux.id || steps.some(step => !['INPUT', 'MUX2', 'OUTPUT'].includes(step.type))) return null;
+    const [a, b, select] = mux.sources.map(id => byId.get(id));
+    if (!a || !b || !select || [a, b, select].some(step => step.type !== 'INPUT')) return null;
+    const nSelect = {id: mux.id + '_notS', type: 'NOT', sources: [select.id]};
+    const aTerm = {id: mux.id + '_aTerm', type: 'AND', sources: [a.id, nSelect.id]};
+    const bTerm = {id: mux.id + '_bTerm', type: 'AND', sources: [b.id, select.id]};
+    const or = {id: mux.id + '_or', type: 'OR', sources: [aTerm.id, bTerm.id]};
+    const expanded = [a, b, select, nSelect, aTerm, bTerm, or, {...output, sources: [or.id]}];
+    const expandedPins = pins.map(pin => {
+      if (pin.id === mux.id) return {...pin, id: or.id};
+      return pin;
+    });
+    const result = expressionTree({...plan, steps: expanded, pins: expandedPins, forceExpressionTree: true});
+    return result ? {...result, mode: 'physical-mux2-v1', module: 'MUX2'} : null;
+  }
+
   // Reusable physical modules share one dispatch contract. Each module first
   // checks whether the logical plan matches its shape and returns null when it
   // does not. New composite modules can be added here without changing the
   // generic gate compiler below.
   const moduleCatalog = Object.freeze({
+    MUX2: {label: '2:1 多路选择器', inputs: 3, outputs: 1, compile: mux2},
     HALF_ADDER: {label: '半加器', inputs: 2, outputs: 2, compile: halfAdder},
     FULL_ADDER: {label: '全加器', inputs: 3, outputs: 2, compile: fullAdder},
     RIPPLE_ADDER: {label: '进位加法器', inputs: '1 + 2n', outputs: 'n + 1', compile: rippleAdder},
@@ -778,6 +801,8 @@ const PhysicalRedstone = (() => {
     const byName = new Map(steps.map(s => [s.name || s.id, s]));
     const outputs = steps.filter(s => s.type === 'OUTPUT');
     const inputs = steps.filter(s => s.type === 'INPUT');
+    const mux = compileModule('MUX2', plan);
+    if (mux) return mux;
     const ripple = compileModule('RIPPLE_ADDER', plan);
     if (ripple) return ripple;
     const full = compileModule('FULL_ADDER', plan);
@@ -858,6 +883,6 @@ const PhysicalRedstone = (() => {
     return {mode: 'physical-linear-v1', blocks, chain: chain.map(s => ({id: s.id, type: s.type}))};
   }
 
-  return {block, notGate, validateBlocks, validateStructure, validateElectricalContinuity, normalizeBlocks, compile, compileModule, moduleCatalog, twoInputGate, twoInputDeMorgan, xorFourNor, halfAdder, fullAdder, rippleAdder, serialBinaryChain, expressionTree, outputBank};
+  return {block, notGate, validateBlocks, validateStructure, validateElectricalContinuity, normalizeBlocks, compile, compileModule, moduleCatalog, mux2, twoInputGate, twoInputDeMorgan, xorFourNor, halfAdder, fullAdder, rippleAdder, serialBinaryChain, expressionTree, outputBank};
 })();
 if (typeof module !== 'undefined') module.exports = PhysicalRedstone;
