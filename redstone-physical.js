@@ -757,6 +757,31 @@ const PhysicalRedstone = (() => {
     return true;
   }
 
+  function decoder2(plan) {
+    const {steps, pins} = plan;
+    const byId = new Map(steps.map(step => [step.id, step]));
+    const decoder = steps.find(step => step.type === 'DECODER2');
+    const outputs = steps.filter(step => step.type === 'OUTPUT');
+    if (!decoder || outputs.length !== 4 || steps.filter(step => step.type === 'DECODER2').length !== 1 ||
+        !decoder.sources || decoder.sources.length !== 2 || steps.some(step => !['INPUT', 'DECODER2', 'OUTPUT'].includes(step.type))) return null;
+    const [a, b] = decoder.sources.map(id => byId.get(id));
+    if (!a || !b || a.type !== 'INPUT' || b.type !== 'INPUT' || outputs.some(output => output.sources?.[0] !== decoder.id || !output.sourceOutputPorts?.[0])) return null;
+    const outputByPort = new Map(outputs.map(output => [output.sourceOutputPorts[0], output]));
+    if (!['Y0', 'Y1', 'Y2', 'Y3'].every(port => outputByPort.has(port))) return null;
+    const nA = {id: decoder.id + '_notA', type: 'NOT', sources: [a.id]};
+    const nB = {id: decoder.id + '_notB', type: 'NOT', sources: [b.id]};
+    const terms = [
+      {id: decoder.id + '_y0', type: 'AND', sources: [nA.id, nB.id]},
+      {id: decoder.id + '_y1', type: 'AND', sources: [nA.id, b.id]},
+      {id: decoder.id + '_y2', type: 'AND', sources: [a.id, nB.id]},
+      {id: decoder.id + '_y3', type: 'AND', sources: [a.id, b.id]},
+    ];
+    const expandedOutputs = ['Y0', 'Y1', 'Y2', 'Y3'].map((port, i) => ({...outputByPort.get(port), sources: [terms[i].id], sourceOutputPorts: ['Y']}));
+    const expanded = [a, b, nA, nB, ...terms, ...expandedOutputs];
+    const result = outputBank({...plan, steps: expanded, pins});
+    return result ? {...result, mode: 'physical-decoder2-v1', module: 'DECODER2'} : null;
+  }
+
   function mux2(plan) {
     const {steps, pins} = plan;
     const byId = new Map(steps.map(step => [step.id, step]));
@@ -785,6 +810,7 @@ const PhysicalRedstone = (() => {
   // generic gate compiler below.
   const moduleCatalog = Object.freeze({
     MUX2: {label: '2:1 多路选择器', inputs: 3, outputs: 1, compile: mux2},
+    DECODER2: {label: '2-to-4 译码器', inputs: 2, outputs: 4, compile: decoder2},
     HALF_ADDER: {label: '半加器', inputs: 2, outputs: 2, compile: halfAdder},
     FULL_ADDER: {label: '全加器', inputs: 3, outputs: 2, compile: fullAdder},
     RIPPLE_ADDER: {label: '进位加法器', inputs: '1 + 2n', outputs: 'n + 1', compile: rippleAdder},
@@ -801,6 +827,8 @@ const PhysicalRedstone = (() => {
     const byName = new Map(steps.map(s => [s.name || s.id, s]));
     const outputs = steps.filter(s => s.type === 'OUTPUT');
     const inputs = steps.filter(s => s.type === 'INPUT');
+    const decoder = compileModule('DECODER2', plan);
+    if (decoder) return decoder;
     const mux = compileModule('MUX2', plan);
     if (mux) return mux;
     const ripple = compileModule('RIPPLE_ADDER', plan);
@@ -883,6 +911,6 @@ const PhysicalRedstone = (() => {
     return {mode: 'physical-linear-v1', blocks, chain: chain.map(s => ({id: s.id, type: s.type}))};
   }
 
-  return {block, notGate, validateBlocks, validateStructure, validateElectricalContinuity, normalizeBlocks, compile, compileModule, moduleCatalog, mux2, twoInputGate, twoInputDeMorgan, xorFourNor, halfAdder, fullAdder, rippleAdder, serialBinaryChain, expressionTree, outputBank};
+  return {block, notGate, validateBlocks, validateStructure, validateElectricalContinuity, normalizeBlocks, compile, compileModule, moduleCatalog, mux2, decoder2, twoInputGate, twoInputDeMorgan, xorFourNor, halfAdder, fullAdder, rippleAdder, serialBinaryChain, expressionTree, outputBank};
 })();
 if (typeof module !== 'undefined') module.exports = PhysicalRedstone;
