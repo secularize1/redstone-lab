@@ -65,6 +65,25 @@ test('physical compiler lowers XOR as four NOR gates', () => {
   assert.equal(PhysicalRedstone.validateBlocks(result.blocks), true);
 });
 
+test('physical compiler lowers XNOR as XOR plus a real post-inverter', () => {
+  const circuit = compileCircuit([node('A', 'INPUT'), node('B', 'INPUT'), node('G', 'XNOR'), node('Y', 'OUTPUT')],
+    [wire('A', 'G'), wire('B', 'G', 'B'), wire('G', 'Y')]);
+  const result = PhysicalRedstone.compile(layout(circuit, {A: 1, B: 1}));
+  assert.equal(result.mode, 'physical-xor-nor-postnot-v1');
+  assert.ok(result.blocks.filter(b => b.id === 'minecraft:redstone_torch').length >= 5);
+  assert.equal(result.blocks.filter(b => b.id === 'minecraft:redstone_lamp').length, 1);
+  assert.equal(PhysicalRedstone.validateStructure(result.blocks), true);
+  assert.equal(PhysicalRedstone.validateElectricalContinuity(result.blocks), true);
+});
+
+test('physical compiler can invert an XNOR output with a second real torch stage', () => {
+  const circuit = compileCircuit([node('A', 'INPUT'), node('B', 'INPUT'), node('G', 'XNOR'), node('N', 'NOT'), node('Y', 'OUTPUT')],
+    [wire('A', 'G'), wire('B', 'G', 'B'), wire('G', 'N'), wire('N', 'Y')]);
+  const result = PhysicalRedstone.compile(layout(circuit, {A: 1, B: 1}));
+  assert.equal(result.mode, 'physical-xor-nor-postnot-postnot-v1');
+  assert.equal(PhysicalRedstone.validateElectricalContinuity(result.blocks), true);
+});
+
 test('physical structure validation rejects floating redstone components', () => {
   assert.throws(() => PhysicalRedstone.validateStructure([
     {x: 0, y: 1, z: 0, id: 'minecraft:redstone_wire', properties: {}}
