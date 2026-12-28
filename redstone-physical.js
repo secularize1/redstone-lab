@@ -757,17 +757,32 @@ const PhysicalRedstone = (() => {
     return true;
   }
 
+  // Reusable physical modules share one dispatch contract. Each module first
+  // checks whether the logical plan matches its shape and returns null when it
+  // does not. New composite modules can be added here without changing the
+  // generic gate compiler below.
+  const moduleCatalog = Object.freeze({
+    HALF_ADDER: {label: '半加器', inputs: 2, outputs: 2, compile: halfAdder},
+    FULL_ADDER: {label: '全加器', inputs: 3, outputs: 2, compile: fullAdder},
+    RIPPLE_ADDER: {label: '进位加法器', inputs: '1 + 2n', outputs: 'n + 1', compile: rippleAdder},
+  });
+  function compileModule(name, plan) {
+    const module = moduleCatalog[name];
+    if (!module) throw Error('未知物理模块：' + name);
+    return module.compile(plan);
+  }
+
   function compile(plan) {
     const {steps, pins} = plan;
     const byId = new Map(steps.map(s => [s.id, s]));
     const byName = new Map(steps.map(s => [s.name || s.id, s]));
     const outputs = steps.filter(s => s.type === 'OUTPUT');
     const inputs = steps.filter(s => s.type === 'INPUT');
-    const ripple = rippleAdder(plan);
+    const ripple = compileModule('RIPPLE_ADDER', plan);
     if (ripple) return ripple;
-    const full = fullAdder(plan);
+    const full = compileModule('FULL_ADDER', plan);
     if (full) return full;
-    const half = halfAdder(plan);
+    const half = compileModule('HALF_ADDER', plan);
     if (half) return half;
     const bank = outputBank(plan);
     if (bank) return bank;
@@ -843,6 +858,6 @@ const PhysicalRedstone = (() => {
     return {mode: 'physical-linear-v1', blocks, chain: chain.map(s => ({id: s.id, type: s.type}))};
   }
 
-  return {block, notGate, validateBlocks, validateStructure, validateElectricalContinuity, normalizeBlocks, compile, twoInputGate, twoInputDeMorgan, xorFourNor, halfAdder, fullAdder, rippleAdder, serialBinaryChain, expressionTree, outputBank};
+  return {block, notGate, validateBlocks, validateStructure, validateElectricalContinuity, normalizeBlocks, compile, compileModule, moduleCatalog, twoInputGate, twoInputDeMorgan, xorFourNor, halfAdder, fullAdder, rippleAdder, serialBinaryChain, expressionTree, outputBank};
 })();
 if (typeof module !== 'undefined') module.exports = PhysicalRedstone;
