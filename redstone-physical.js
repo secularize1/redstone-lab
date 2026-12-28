@@ -548,7 +548,7 @@ const PhysicalRedstone = (() => {
       references.set(step, (references.get(step) || 0) + 1);
     }
     const hasFanout = [...references.values()].some(count => count > 1);
-    if (!hasBranch && !hasFanout) return null;
+    if (!hasBranch && !hasFanout && !plan.forceExpressionTree) return null;
 
     const pinValue = id => Boolean(pins.find(p => p.id === id)?.value);
     const outputX = type => type === 'NOT' ? 3 : type === 'XOR' ? 15 : type === 'OR' ? 11 : type === 'NAND' ? 14 : 7;
@@ -600,6 +600,7 @@ const PhysicalRedstone = (() => {
     let rootSize;
     try { rootSize = size(root); } catch { return null; }
     const blocks = [], chain = [];
+    const inputPorts = new Map();
     const builtOutputs = new Map();
     function addInput(step, x, z) {
       addUnique(blocks, block(x, 0, z, 'cyan_concrete'));
@@ -613,6 +614,7 @@ const PhysicalRedstone = (() => {
       if (inputs.has(step)) {
         const result = {x: addInput(step, baseX, centerZ).x, z: centerZ, width: 2, value: pinValue(step.id)};
         builtOutputs.set(step, result);
+        inputPorts.set(step.id, {x: result.x, z: result.z});
         return result;
       }
       const sources = step.sources.map(id => byId.get(id));
@@ -652,7 +654,7 @@ const PhysicalRedstone = (() => {
     }
     try { build(root, 0, 0); } catch { return null; }
     validateStructure(blocks);
-    return {mode: 'physical-expression-tree-v1', blocks, chain: chain.concat([{id: outputs[0].id, type: 'OUTPUT'}]), size: rootSize};
+    return {mode: 'physical-expression-tree-v1', blocks, chain: chain.concat([{id: outputs[0].id, type: 'OUTPUT'}]), size: rootSize, inputPorts};
   }
 
   // Place independent output trees side by side. Shared-input output banks are
@@ -677,23 +679,34 @@ const PhysicalRedstone = (() => {
     const union = new Set(), inputRefs = new Map();
     for (const tree of trees) {
       for (const step of tree) {
-        if (union.has(step)) return null;
+        if (union.has(step) && step.type !== 'INPUT') return null;
         union.add(step);
         if (step.type === 'INPUT') inputRefs.set(step, (inputRefs.get(step) || 0) + 1);
       }
     }
-    if (union.size !== all.size - outputs.length || [...inputRefs.values()].some(n => n > 1)) return null;
+    if (union.size !== all.size - outputs.length) return null;
     const blocks = [], chain = [];
+    const inputPorts = new Map();
     let zOffset = 0;
     for (let i = 0; i < outputs.length; i++) {
       const tree = trees[i];
       const subSteps = [...tree, outputs[i]];
       const subPins = pins.filter(pin => subSteps.some(step => step.id === pin.id));
-      const result = compile({...plan, steps: subSteps, pins: subPins});
-      if (!result) return null;
+      const result = expressionTree({...plan, forceExpressionTree: true, steps: subSteps, pins: subPins});
+      if (!result || !result.inputPorts) return null;
       const minZ = Math.min(...result.blocks.map(b => b.z)), maxZ = Math.max(...result.blocks.map(b => b.z));
       const shift = zOffset - minZ;
-      for (const item of result.blocks) addUnique(blocks, {...item, z: item.z + shift});
+      const local = result.blocks.map(item => ({...item, z: item.z + shift}));
+      for (const [inputId, port] of result.inputPorts) {
+        const target = {x: port.x, z: port.z + shift};
+        const existing = inputPorts.get(inputId);
+        if (existing) {
+          const leverX = target.x - 1, leverZ = target.z - 1;
+          for (let j = local.length - 1; j >= 0; j--) if (local[j].id === 'minecraft:lever' && local[j].x === leverX && local[j].z === leverZ) local.splice(j, 1);
+          signalPath(blocks, existing.x, existing.z, target.x, target.z);
+        } else inputPorts.set(inputId, target);
+      }
+      for (const item of local) addUnique(blocks, item);
       chain.push(...result.chain.map(item => ({...item, bank: i})));
       zOffset = shift + maxZ + 21;
     }
