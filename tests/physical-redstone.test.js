@@ -253,6 +253,26 @@ test('physical compiler places independent outputs as an output bank', () => {
   assert.equal(PhysicalRedstone.validateStructure(result.blocks), true);
 });
 
+test('physical output banks expand shared roots into separate real redstone lanes', () => {
+  const nodes = [node('A', 'INPUT'), node('B', 'INPUT'), node('G', 'AND'), node('Y1', 'OUTPUT'), node('Y2', 'OUTPUT')];
+  const wires = [wire('A', 'G'), wire('B', 'G', 'B'), wire('G', 'Y1'), wire('G', 'Y2')];
+  const result = PhysicalRedstone.compile(layout(compileCircuit(nodes, wires), {A: 1, B: 1}));
+  assert.equal(result.mode, 'physical-output-bank-v1');
+  assert.equal(result.blocks.filter(b => b.id === 'minecraft:redstone_lamp').length, 2);
+  assert.equal(PhysicalRedstone.validateElectricalContinuity(result.blocks), true);
+});
+
+test('physical output banks expand a shared intermediate gate without simulating it', () => {
+  const nodes = ['A', 'B', 'C', 'D'].map(id => node(id, 'INPUT'));
+  nodes.push(node('G1', 'AND'), node('G2', 'OR'), node('G3', 'XOR'), node('Y1', 'OUTPUT'), node('Y2', 'OUTPUT'));
+  const wires = [wire('A', 'G1'), wire('B', 'G1', 'B'), wire('G1', 'G2'), wire('C', 'G2', 'B'), wire('G1', 'G3'), wire('D', 'G3', 'B'), wire('G2', 'Y1'), wire('G3', 'Y2')];
+  const result = PhysicalRedstone.compile(layout(compileCircuit(nodes, wires), {A: 1, B: 1, C: 0, D: 1}));
+  assert.equal(result.mode, 'physical-output-bank-v1');
+  assert.ok(result.blocks.filter(b => b.id === 'minecraft:redstone_lamp').length >= 2);
+  assert.ok(result.blocks.filter(b => b.id === 'minecraft:repeater').length > 0);
+  assert.equal(PhysicalRedstone.validateElectricalContinuity(result.blocks), true);
+});
+
 test('electrical continuity validation rejects isolated dust and incomplete repeaters', () => {
   assert.throws(() => PhysicalRedstone.validateElectricalContinuity([
     {x: 0, y: 1, z: 0, id: 'minecraft:redstone_wire', properties: {}},
