@@ -9,6 +9,7 @@ const defs = {
   XNOR:   { inputs: ['A', 'B'], outputs: ['Y'], run: (a, b) => 1 - (a ^ b) },
   NAND:   { inputs: ['A', 'B'], outputs: ['Y'], run: (a, b) => 1 - (a & b) },
   NOR:    { inputs: ['A', 'B'], outputs: ['Y'], run: (a, b) => 1 - (a | b) },
+  MUX2:   { inputs: ['A', 'B', 'S'], outputs: ['Y'], run: (a, b, select) => select ? b : a },
 };
 
 function compileCircuit(nodes, wires) {
@@ -96,7 +97,7 @@ function compileCircuit(nodes, wires) {
       } else if (type === 'INPUT') {
         values[id] = Number(Object.hasOwn(signals, id) && Boolean(signals[id]));
       } else {
-        values[id] = def.run(values[sources[0].id], values[sources[1]?.id]);
+        values[id] = def.run(...sources.map(source => values[source.id]));
       }
     }
     return values;
