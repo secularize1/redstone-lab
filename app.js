@@ -1,4 +1,4 @@
-const palette=["AND","OR","NOT","XOR","NAND","NOR","INPUT","OUTPUT"];
+const palette=["AND","OR","NOT","XOR","XNOR","NAND","NOR","INPUT","OUTPUT"];
 const state = {nodes: [], wires: [], next: 1, signals: {}, activePort: null, selected: null};
 const view = {x: 0, y: 0};
 function applyView(){const t=`translate(${view.x}px,${view.y}px)`;nodesEl.style.transform=t;wiresEl.style.transform=t}
