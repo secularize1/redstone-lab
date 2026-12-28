@@ -264,3 +264,12 @@ test('physical compiler scales the ripple-adder layout to eight bits', () => {
   assert.equal(result.blocks.filter(b => b.id === 'minecraft:redstone_lamp').length, 9);
   assert.equal(PhysicalRedstone.validateStructure(result.blocks), true);
 });
+
+test('physical output banks share one real input lever across outputs', () => {
+  const nodes = [node('A', 'INPUT'), node('B', 'INPUT'), node('C', 'INPUT'), node('G1', 'AND'), node('G2', 'OR'), node('Y1', 'OUTPUT'), node('Y2', 'OUTPUT')];
+  const wires = [wire('A', 'G1'), wire('B', 'G1', 'B'), wire('A', 'G2'), wire('C', 'G2', 'B'), wire('G1', 'Y1'), wire('G2', 'Y2')];
+  const result = PhysicalRedstone.compile(layout(compileCircuit(nodes, wires), {A: 1, B: 1, C: 0}));
+  assert.equal(result.mode, 'physical-output-bank-v1');
+  assert.equal(result.blocks.filter(b => b.id === 'minecraft:lever').length, 3);
+  assert.equal(PhysicalRedstone.validateStructure(result.blocks), true);
+});
