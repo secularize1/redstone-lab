@@ -200,6 +200,10 @@ const PhysicalRedstone = (() => {
   }
 
 
+  function asXorPlan(plan) {
+    return {...plan, steps: plan.steps.map(step => step.type === 'XNOR' ? {...step, type: 'XOR'} : step)};
+  }
+
   function appendPostInverter(result, anchor, value = false) {
     const blocks = result.blocks.filter(b => !((b.x === anchor && b.y === 1 && b.z === 0 && b.id === 'minecraft:redstone_lamp') || (b.z === 0 && ((b.y === 0 && (b.x === anchor || b.x === anchor - 1)) || (b.y === 1 && b.x === anchor - 1)))));
     blocks.push(...notGate(anchor, 0, 0));
@@ -424,7 +428,7 @@ const PhysicalRedstone = (() => {
     const byId = new Map(steps.map(s => [s.id, s]));
     const inputs = steps.filter(s => s.type === 'INPUT');
     const outputs = steps.filter(s => s.type === 'OUTPUT');
-    const gates = steps.filter(s => ['AND', 'OR', 'NAND', 'NOR', 'XOR', 'NOT'].includes(s.type));
+    const gates = steps.filter(s => ['AND', 'OR', 'NAND', 'NOR', 'XOR', 'XNOR', 'NOT'].includes(s.type));
     const binaryCount = gates.filter(s => s.type !== 'NOT').length;
     if (outputs.length !== 1 || gates.length < 2 || (gates.length === 2 && gates.some(s => s.type === 'NOT')) || inputs.length !== binaryCount + 1 ||
         steps.length !== inputs.length + gates.length + outputs.length) return null;
@@ -481,11 +485,11 @@ const PhysicalRedstone = (() => {
         return {mode: 'physical-not-tile-v1', blocks, chain: []};
       }
       const tilePlan = {pins: tilePins, steps: base};
-      const result = type === 'XOR' ? xorFourNor(tilePlan) : ['AND', 'NAND'].includes(type) ? twoInputDeMorgan(tilePlan, type) : twoInputGate(tilePlan, type);
+      const result = type === 'XOR' ? xorFourNor(tilePlan) : type === 'XNOR' ? appendPostInverter(xorFourNor(asXorPlan(tilePlan)), 16, outValue) : ['AND', 'NAND'].includes(type) ? twoInputDeMorgan(tilePlan, type) : twoInputGate(tilePlan, type);
       return result;
     };
-    const inputZ = type => type === 'NOT' ? 0 : type === 'XOR' ? -4 : ['AND', 'NAND'].includes(type) ? -3 : -2;
-    const outputX = type => type === 'NOT' ? 3 : type === 'XOR' ? 15 : type === 'OR' ? 11 : type === 'NAND' ? 14 : 7;
+    const inputZ = type => type === 'NOT' ? 0 : ['XOR', 'XNOR'].includes(type) ? -4 : ['AND', 'NAND'].includes(type) ? -3 : -2;
+    const outputX = type => type === 'NOT' ? 3 : type === 'XNOR' ? 19 : type === 'XOR' ? 15 : type === 'OR' ? 11 : type === 'NAND' ? 14 : 7;
     const width = type => outputX(type) + 1;
     const blocks = [], chain = [];
     let previous = null, nextOffset = 0;
@@ -496,7 +500,7 @@ const PhysicalRedstone = (() => {
       const first = i === 0 ? inputSteps[0] : previous;
       const aValue = i === 0 ? pinValue(first.id) : Boolean(previous.value);
       const bValue = second ? pinValue(second.id) : false;
-      const gateValue = gate.type === 'NOT' ? !aValue : gate.type === 'AND' ? aValue && bValue : gate.type === 'OR' ? aValue || bValue : gate.type === 'NAND' ? !(aValue && bValue) : gate.type === 'NOR' ? !(aValue || bValue) : aValue !== bValue;
+      const gateValue = gate.type === 'NOT' ? !aValue : gate.type === 'AND' ? aValue && bValue : gate.type === 'OR' ? aValue || bValue : gate.type === 'NAND' ? !(aValue && bValue) : gate.type === 'NOR' ? !(aValue || bValue) : gate.type === 'XNOR' ? aValue === bValue : aValue !== bValue;
       const tile = tileFactory(gate.type, first.id, second?.id || '', gate.id, aValue, bValue, gateValue);
       if (!tile) return null;
       const offset = nextOffset;
@@ -551,8 +555,8 @@ const PhysicalRedstone = (() => {
     if (!hasBranch && !hasFanout && !plan.forceExpressionTree) return null;
 
     const pinValue = id => Boolean(pins.find(p => p.id === id)?.value);
-    const outputX = type => type === 'NOT' ? 3 : type === 'XOR' ? 15 : type === 'OR' ? 11 : type === 'NAND' ? 14 : 7;
-    const inputZ = type => type === 'NOT' ? 0 : type === 'XOR' ? -4 : ['AND', 'NAND'].includes(type) ? -3 : -2;
+    const outputX = type => type === 'NOT' ? 3 : type === 'XNOR' ? 19 : type === 'XOR' ? 15 : type === 'OR' ? 11 : type === 'NAND' ? 14 : 7;
+    const inputZ = type => type === 'NOT' ? 0 : ['XOR', 'XNOR'].includes(type) ? -4 : ['AND', 'NAND'].includes(type) ? -3 : -2;
     const gateWidth = type => outputX(type) + 1;
     const gateTile = (type, aValue, bValue, outValue) => {
       if (type === 'NOT') {
@@ -575,7 +579,7 @@ const PhysicalRedstone = (() => {
           {id: 'G', type, sources: ['I1', 'I2']}, {id: 'O', type: 'OUTPUT', sources: ['G']},
         ],
       };
-      const result = type === 'XOR' ? xorFourNor(tilePlan) : ['AND', 'NAND'].includes(type) ? twoInputDeMorgan(tilePlan, type) : twoInputGate(tilePlan, type);
+      const result = type === 'XOR' ? xorFourNor(tilePlan) : type === 'XNOR' ? appendPostInverter(xorFourNor(asXorPlan(tilePlan)), 16, outValue) : ['AND', 'NAND'].includes(type) ? twoInputDeMorgan(tilePlan, type) : twoInputGate(tilePlan, type);
       return result?.blocks || null;
     };
     const measure = new Map();
@@ -626,12 +630,12 @@ const PhysicalRedstone = (() => {
       const second = sources[1] ? build(sources[1], baseX, secondCenter) : null;
       const aValue = Boolean(first.value);
       const bValue = second ? Boolean(second.value) : false;
-      const outValue = step.type === 'NOT' ? !aValue : step.type === 'AND' ? aValue && bValue : step.type === 'OR' ? aValue || bValue : step.type === 'NAND' ? !(aValue && bValue) : step.type === 'NOR' ? !(aValue || bValue) : aValue !== bValue;
+      const outValue = step.type === 'NOT' ? !aValue : step.type === 'AND' ? aValue && bValue : step.type === 'OR' ? aValue || bValue : step.type === 'NAND' ? !(aValue && bValue) : step.type === 'NOR' ? !(aValue || bValue) : step.type === 'XNOR' ? aValue === bValue : aValue !== bValue;
       const local = gateTile(step.type, aValue, bValue, outValue);
       if (!local) throw Error('物理红石门结构生成失败');
       const iz = inputZ(step.type), offsetZ = centerZ;
       const leverZs = step.type === 'NOT' ? [-1] : [iz - 1, -iz + 1];
-      const colors = {NOT: 'magenta', AND: 'lime', OR: 'orange', NAND: 'red', NOR: 'blue', XOR: 'purple'};
+      const colors = {NOT: 'magenta', AND: 'lime', OR: 'orange', NAND: 'red', NOR: 'blue', XOR: 'purple', XNOR: 'pink'};
       for (const item of local) {
         if (item.id === 'minecraft:lever' && leverZs.includes(item.z)) continue;
         const styled = item.id === 'minecraft:smooth_stone'
@@ -774,13 +778,13 @@ const PhysicalRedstone = (() => {
     const gateForPost = postNot ? byId.get(terminal.sources[0]) : null;
     const coreSteps = postNot ? steps.filter(s => s.id !== terminal.id).map(s => s.type === 'OUTPUT' ? {...s, sources: [gateForPost.id]} : s) : steps;
     const corePlan = postNot ? {...plan, steps: coreSteps} : plan;
-    const twoInput = (coreSteps.some(s => ['NOR', 'OR', 'AND', 'NAND', 'XOR'].includes(s.type))) && inputs.length === 2 && outputs.length === 1;
+    const twoInput = (coreSteps.some(s => ['NOR', 'OR', 'AND', 'NAND', 'XOR', 'XNOR'].includes(s.type))) && inputs.length === 2 && outputs.length === 1;
     if (twoInput) {
-      const gate = coreSteps.find(s => ['NOR', 'OR', 'AND', 'NAND', 'XOR'].includes(s.type));
-      const result = gate.type === 'XOR' ? xorFourNor(corePlan) : ['AND', 'NAND'].includes(gate.type) ? twoInputDeMorgan(corePlan, gate.type) : twoInputGate(corePlan, gate.type);
+      const gate = coreSteps.find(s => ['NOR', 'OR', 'AND', 'NAND', 'XOR', 'XNOR'].includes(s.type));
+      const result = gate.type === 'XOR' ? xorFourNor(corePlan) : gate.type === 'XNOR' ? appendPostInverter(xorFourNor(asXorPlan(corePlan)), 16, pins.find(p => p.id === outputs[0].id)?.value) : ['AND', 'NAND'].includes(gate.type) ? twoInputDeMorgan(corePlan, gate.type) : twoInputGate(corePlan, gate.type);
       if (result) {
         if (!postNot) return result;
-        const anchors = {NOR: 8, OR: 12, AND: 11, NAND: 15};
+        const anchors = {NOR: 8, OR: 12, AND: 11, NAND: 15, XNOR: 20};
         if (gate.type !== 'XOR' && anchors[gate.type]) return appendPostInverter(result, anchors[gate.type], pins.find(p => p.id === outputs[0].id)?.value);
       }
     }
