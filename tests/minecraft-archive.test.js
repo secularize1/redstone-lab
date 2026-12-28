@@ -209,3 +209,36 @@ test('physical region preserves per-block states and Java padded palettes', asyn
     assert.deepEqual(palette[id],{Name:b.id,Properties:b.properties});
   }
 });
+
+test('the sixteenth adder floor survives Anvil section serialization', async () => {
+  const blocks = [{x:7,y:77,z:0,id:'minecraft:redstone_lamp',properties:{lit:'true'}}];
+  const files = unzip(await world({'redstone-physical-manifest.json':JSON.stringify({blocks})},
+    {folder:'tower',name:'Tower',spawnX:0,spawnZ:0}));
+  const region = files['tower/region/r.0.0.mca'];
+  const sector = region.readUIntBE(0,3)*4096;
+  const chunk = readRoot(inflateSync(region.subarray(sector+5,sector+4+region.readUInt32BE(sector))));
+  const top = chunk.sections.find(s=>s.Y===8).block_states;
+  const index = (141%16)*256 + 4*16 + 7;
+  const id = Number((top.data[Math.floor(index/16)] >> BigInt((index%16)*4)) & 15n);
+  assert.deepEqual(top.palette[id],{Name:'minecraft:redstone_lamp',Properties:{lit:'true'}});
+});
+
+test('direct ZIP import reads an editor snapshot from either export target',async()=>{
+  const {readProject} = require('../minecraft-archive.js');
+  const project = {format:'redstone-lab.editor.v1',nodes:[],wires:[],signals:{},folded:false};
+  const files = {'redstone-project.rsl.json':JSON.stringify(project)};
+  const bytes = await world(files,{folder:'Demo',name:'Demo',spawnX:0,spawnZ:0});
+  for (const data of [zip(files),bytes,await require('../minecraft-archive.js').compactZip(files)])
+    assert.deepEqual(await readProject(new Blob([data])),project);
+  await assert.rejects(readProject(new Blob([zip({'pack.mcmeta':'{}'})])),/唯一工程/);
+  await assert.rejects(readProject(new Blob([zip({...files,'Demo/datapacks/redstone_lab/redstone-project.rsl.json':'{}'})])),/唯一工程/);
+});
+
+test('compressed world uses raw ZIP deflate and preserves snapshot bytes',async()=>{
+  const {readProject} = require('../minecraft-archive.js');
+  const project = {label:'进位加法器'.repeat(2048)};
+  const files = {'redstone-project.rsl.json':JSON.stringify(project)};
+  const bytes = await world(files,{folder:'Compact',name:'Compact',spawnX:0,spawnZ:0,compress:true});
+  assert.ok(bytes.length<JSON.stringify(project).length);
+  assert.deepEqual(await readProject(new Blob([bytes])),project);
+});

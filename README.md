@@ -14,9 +14,21 @@ Teal indicates 1, blue indicates 0 and a dashed orange wire indicates an unknown
 
 Truth tables show up to 512 rows at a time. Saved `.rsl.json` projects retain input switch positions. Older projects without saved inputs start with all switches off.
 
+## Navigate a wide adder
+
+Choose a 4, 8, 16 or 20 bit adder. The chip view accepts unsigned decimal, binary (0b) and hexadecimal (0x) inputs. Press Enter to apply. **＋ 加法器** adds a stage. Select an earlier chip’s S bus for an equal-width A or B input, or Cout for Cin across widths. Switching back to local inputs creates zeroed switches. Save and reload the usual .rsl.json project to preserve connections.
+
+**展开电路** exposes the actual gates and wires. Moving gates keeps the chip view available. Custom wiring outside the recognized adder pattern stays in gate view. Multi-chip projects use the scoreboard panel for export. Physical routing between separate chips is not yet supported.
+
+Use the bit selector to jump to a stage, **适应全图** to see every bank, and **自动整理** to regroup an unmodified preset. The least significant bit is bit 0. The zoom percentage restores 100% zoom. Drag with the middle button to pan.
+
+In **导出到 Minecraft**, the default stacked ripple adder places bit 0 on the bottom floor and one more bit every five blocks. The exterior stair carries the signal up. Switch floors in the preview or choose **水平直排** for a single level. Dimensions are X × Y × Z. A 16-bit stack spans 88 × 77 × 24 blocks. Allow the full height before installing in an existing world. Stacking changes placement only, so carry propagation remains serial. The stacked layout is experimental and needs in-game timing verification.
+
 ## Export to Minecraft Java Edition 1.20.1
 
-Choose **导出到 Minecraft** after connecting the circuit. Each panel supports up to 32 inputs and outputs combined and 512 modules including the ports. Fix any errors under **验证信息** before downloading.
+Choose **导出到 Minecraft** after connecting the circuit. Both modes support up to 512 modules including ports. Physical layouts have an additional limit of 64 combined input and output ports. **数据包面板** evaluates the connected graph with scoreboard commands. Bus rows are six blocks apart, with internal chip connections omitted from the lever bank. Face south to read the most significant bit on the left.
+
+**加载工程** accepts the exported world ZIP or installation ZIP directly. It restores the editor snapshot at export time, including gate positions, wires, folding and initial inputs. Later in-game changes are not synchronized. ZIP compression runs locally when the browser supports raw DEFLATE. Fix any errors under **验证信息** before downloading.
 
 Click an input to change its starting value. For a browser preview with vanilla lever and lamp models, use **选择游戏 JAR** to select your 1.20.1 client JAR. The browser reads models and textures locally. Both ZIP exports work without the JAR and include no game assets.
 
@@ -33,7 +45,7 @@ Choose **新建存档**, name the world and click **下载存档 ZIP**. Extract 
 
 Each pack ID supports one panel per world. Editing the circuit or changing initial inputs can change the ID. Use the commands matching the downloaded ZIP filename. To move or remove a panel, stand within 96 blocks and run **撤销**. If a block check fails, load the entire panel and restore any altered blocks before retrying. After successful removal, you can place it elsewhere or exit the world and remove the ZIP.
 
-**Keep the data pack installed while using the panel.** The default mode evaluates logic gates with scoreboard commands and drives real redstone lamps. An opt-in physical mode exports a real linear INPUT -> NOT -> OUTPUT chain and two-input AND/OR/NAND/NOR/XOR layouts and a shared-input half-adder with levers, dust, torches, and lamps. Physical export also supports composed MUX2 and DECODER2 nodes: named ports are expanded into primitive gates and routed using separate signal buses and elevated crossings (see [physical export notes](docs_PHYSICAL_REDSTONE.md)). Unsupported topologies and oversized layouts are rejected explicitly. **高级选项** retains the JSON and HTTP bridge for custom integrations.
+**Keep the data pack installed while using the panel.** Panel mode evaluates logic gates with scoreboard commands and drives real redstone lamps. Physical mode exports a real linear INPUT -> NOT -> OUTPUT chain and two-input AND/OR/NAND/NOR/XOR layouts and a shared-input half-adder with levers, dust, torches, and lamps. Physical export also supports composed MUX2 and DECODER2 nodes: named ports are expanded into primitive gates and routed using separate signal buses and elevated crossings (see [physical export notes](docs_PHYSICAL_REDSTONE.md)). Unsupported topologies and oversized layouts are rejected explicitly. **高级选项** retains the JSON and HTTP bridge for custom integrations.
 
 ## Logic core
 

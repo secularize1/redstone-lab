@@ -339,7 +339,33 @@ const PhysicalRedstone = (() => {
     return {kind: 'lamp-bar', x: min, z, width: max - min + 1, lampXs};
   }
 
+  // One full adder per floor. Keep the rising bus outside the tile (|z| <= 10).
+  const floorPitch = 5;
+  function carryRoute(offset, y, stacked) {
+    const route = [];
+    // Repeater facing points back toward the source in Java Edition.
+    function cell(x, rise, z, facing) {
+      x += offset;
+      route.push(block(x,y+rise,z,'smooth_stone'));
+      route.push(facing
+        ? block(x,y+rise+1,z,'repeater',{facing,delay:'1',locked:'false',powered:'false'})
+        : block(x,y+rise+1,z,'redstone_wire'));
+    }
+    // Start after Cout (86, 1, 0), finish before the next Cin bus (38, 1, 4).
+    for (let z=1; z<=13; z++) cell(86,0,z,[2,11].includes(z) && 'north');
+    const target = stacked ? 38 : 138;
+    const step = stacked ? -1 : 1;
+    for (let x=86+step; x!==target+step; x+=step) {
+      const rise = stacked ? Math.min(floorPitch,Math.max(0,77-x)) : 0;
+      const refresh = Math.abs(x-86)%12 === 6;
+      cell(x,rise,13,refresh && (stacked ? 'east' : 'west'));
+    }
+    for (let z=12; z>=5; z--) cell(target,stacked ? floorPitch : 0,z,z===6 && 'south');
+    return route;
+  }
+
   function rippleAdder(plan) {
+    const stacked = plan.adderLayout !== 'linear';
     const {steps, pins} = plan;
     // Presets created by the editor use generated IDs (n1, n2, ...). Their
     // stable labels are the signal names, so topology matching must resolve
@@ -351,7 +377,7 @@ const PhysicalRedstone = (() => {
     const outputs = steps.filter(s => s.type === 'OUTPUT');
     const bitNumbers = [...byName.keys()].flatMap(name => { const match = /^A(\d+)$/.exec(name); return match ? [Number(match[1])] : []; });
     const width = bitNumbers.length ? Math.max(...bitNumbers) + 1 : 0;
-    if (width < 1 || width > 16 || inputs.length !== 1 + width * 2 || outputs.length !== 1 + width || !byName.has('Cin')) return null;
+    if (width < 1 || width > 20 || inputs.length !== 1 + width * 2 || outputs.length !== 1 + width || !byName.has('Cin')) return null;
     for (let i = 0; i < width; i++) {
       if (!['A' + i, 'B' + i, 'XOR' + i, 'SUM' + i, 'AND' + i + 'a', 'AND' + i + 'b', 'OR' + i, 'S' + i].every(id => byName.has(id))) return null;
     }
@@ -402,26 +428,27 @@ const PhysicalRedstone = (() => {
       ];
       const tile = fullAdder({...plan, pins: tilePins, steps: tileSteps});
       if (!tile) return null;
-      const offset = i * 100;
+      const offset = stacked ? 0 : i * 100;
+      const base = stacked ? floorPitch * i : 0;
       for (const b0 of tile.blocks) {
         // Every bit keeps its A/B controls. Only the carry-in lever is replaced
         // by the physical bus from the preceding bit.
         if (i > 0 && b0.id === 'minecraft:lever' && b0.x === 35 && b0.z === 5) continue;
         if (b0.id === 'minecraft:redstone_lamp' && b0.x === 87 && i < width - 1) continue;
-        addUnique(blocks, {...b0, x: b0.x + offset});
+        const placed = {...b0, x:b0.x + offset, y:b0.y + base};
+        if (b0.id === 'minecraft:redstone_torch' && b0.properties.facing)
+          placed.id = 'minecraft:redstone_wall_torch';
+        if (b0.id === 'minecraft:repeater' && b0.properties.facing === 'east')
+          placed.properties = {...b0.properties, facing:'west'};
+        blocks.push(placed);
       }
       chain.push(...tile.chain.map(x => ({...x, id: x.id + '_bit' + i})));
-      if (i < width - 1) {
-        const outX = offset + 86;
-        const nextCarryX = offset + 100 + 40;
-        signalPath(blocks, outX, 0, outX, 6);
-        signalPath(blocks, outX, 6, nextCarryX, 6);
-        signalPath(blocks, nextCarryX, 6, nextCarryX, 4);
-      }
+      if (i < width-1) blocks.push(...carryRoute(offset,base,stacked));
       carry = cout;
     }
     validateStructure(blocks);
-    return {mode: 'physical-ripple-adder-v1', blocks, chain};
+    return {mode: 'physical-ripple-adder-v1', blocks, chain,
+      ...(stacked ? {floors: {count:width, pitch:floorPitch}} : {})};
   }
 
   // Lower a serial chain of binary gates into adjacent physical gate tiles.

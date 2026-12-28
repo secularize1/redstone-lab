@@ -1,24 +1,36 @@
-<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Redstone Lab · Logic Workbench</title><link rel="stylesheet" href="style.css?v=world47"></head><body>
+<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Redstone Lab · Logic Workbench</title><link rel="stylesheet" href="style.css?v=export4"></head><body>
 <div class="app">
   <aside class="sidebar">
     <div class="brand"><span class="brand-mark">⌁</span><div><b>REDSTONE LAB</b><small>logic workbench</small></div></div>
     <div class="side-label">构建组件</div><div id="palette" class="palette"></div>
     <div class="side-label section-gap">快速开始</div>
-    <button class="preset" data-preset="half"><span>½</span> 半加器</button><button class="preset" data-preset="full"><span>Σ</span> 全加器</button><button class="preset" data-preset="ripple"><span>4</span> 4 位加法器</button><button class="preset" data-preset="ripple8"><span>8</span> 8 位加法器</button><button class="preset" data-preset="ripple16"><span>16</span> 16 位加法器</button>
+    <button id="editFormula" class="small">ƒx　表达式生成器 ↓</button>
+    <button class="preset" data-preset="half"><span>½</span> 半加器</button><button class="preset" data-preset="full"><span>Σ</span> 全加器</button><button class="preset" data-preset="ripple"><span>4</span> 4 位加法器</button><button class="preset" data-preset="ripple8"><span>8</span> 8 位加法器</button><button class="preset" data-preset="ripple16"><span>16</span> 16 位加法器</button><button class="preset" data-preset="ripple20"><span>20</span> 20 位加法器</button>
     <div class="redstone-showcase"><div class="showcase-kicker">PHYSICAL BUILD</div><div class="mini-circuit"><span class="mini-node input"></span><span class="mini-line"></span><span class="mini-node gate"></span><span class="mini-line"></span><span class="mini-node lamp"></span></div><strong>真实红石结构</strong><small>自动布局 · 自动中继 · 直接写入存档</small></div><div class="side-spacer"></div><div class="bridge-hint"><i></i><div><strong>实验模式</strong><small>浏览器本地运行 · 可导出到 Minecraft</small></div></div>
   </aside>
   <main class="main">
-    <header class="topbar"><div><div class="eyebrow">INTERACTIVE DIGITAL LOGIC</div><h1>逻辑电路工作台</h1><p class="subtitle">把布尔表达式变成可以观察、验证和搬进 Minecraft 的电路。</p></div><div class="actions"><div class="action-group"><span class="group-label">工作区</span><button id="newBtn" class="ghost">新建</button><button id="saveBtn" class="ghost">保存工程</button><label class="ghost file-btn">加载工程<input id="loadBtn" type="file" accept=".json,.rsl.json"></label></div><div class="action-group"><span class="group-label">智能工具</span><button id="apiBtn" class="ghost">API 设置</button><button id="aiBtn" class="ghost">AI 助手</button></div><div class="action-group build-group"><span id="statusPill" class="status-pill"><i></i> 本地工作区</span><button id="verifyBtn" class="primary">验证电路</button><button id="mcBtn" class="mc-action">导出到 Minecraft</button></div></div></header>
+    <header class="topbar"><div><div class="eyebrow">INTERACTIVE DIGITAL LOGIC</div><h1>逻辑电路工作台</h1><p class="subtitle">把布尔表达式变成可以观察、验证和搬进 Minecraft 的电路。</p></div><div class="actions"><div class="action-group"><span class="group-label">工作区</span><button id="newBtn" class="ghost">新建</button><button id="saveBtn" class="ghost">保存工程</button><label class="ghost file-btn" title="支持工程 JSON、存档 ZIP 和数据包 ZIP">加载工程<input id="loadBtn" type="file" accept=".json,.rsl.json,.zip"></label></div><div class="action-group"><span class="group-label">智能工具</span><button id="apiBtn" class="ghost">API 设置</button><button id="aiBtn" class="ghost">AI 助手</button></div><div class="action-group build-group"><span id="statusPill" class="status-pill"><i></i> 本地工作区</span><button id="verifyBtn" class="primary">验证电路</button><button id="mcBtn" class="mc-action">导出到 Minecraft</button></div></div></header>
 <section class="feature-strip" aria-label="Redstone Lab 工作流程"><div class="feature-card logic-feature"><span class="feature-number">01</span><span class="feature-icon">⌘</span><div><b>搭建逻辑</b><small>拖拽模块，连接信号</small></div></div><span class="feature-connector"></span><div class="feature-card compile-feature"><span class="feature-number">02</span><span class="feature-icon">⟐</span><div><b>编译红石</b><small>门、总线和中继器自动布局</small></div></div><span class="feature-connector"></span><div class="feature-card world-feature"><span class="feature-number">03</span><span class="feature-icon">▣</span><div><b>进入存档</b><small>直接写入真实 Minecraft 区块</small></div></div></section>
     <section class="workspace">
       <div class="canvas-panel">
         <div class="canvas-head">
           <div><span class="live-dot"></span><span id="status">准备就绪</span></div>
           <span class="muted">从输出端口拖到输入端口即可连线</span>
-          <div class="canvas-tools"><button id="layoutBtn" class="small">自动整理</button><button id="centerBtn" class="small">定位电路</button></div>
+          <div class="canvas-tools"><button id="layoutBtn" class="small">自动整理</button><button id="centerBtn" class="small">适应全图</button></div>
+        </div>
+        <div class="view-tools">
+          <button class="small" id="foldBtn" hidden>折叠芯片</button>
+          <span id="chipTools" hidden><select id="chipWidth" aria-label="新芯片位宽"><option value="4">4 位</option><option value="8">8 位</option><option value="16">16 位</option><option value="20">20 位</option></select>
+          <button class="small" id="addChip">＋ 加法器</button></span>
+          <span id="bitNav" hidden><button class="small" id="prevBit" aria-label="上一位">‹</button>
+          <select id="bitSelect" aria-label="选择位"></select>
+          <button class="small" id="nextBit" aria-label="下一位">›</button></span>
+          <button class="small" id="zoomOut" aria-label="缩小">−</button>
+          <button class="small" id="zoomReset" title="恢复原始大小">100%</button>
+          <button class="small" id="zoomIn" aria-label="放大">＋</button>
         </div>
         <div class="canvas" id="canvas">
-          <svg id="wires" aria-hidden="true"></svg><div id="nodes"></div>
+          <div id="chipBoard" hidden></div><svg id="wires" aria-hidden="true"></svg><div id="nodes"></div>
           <div class="canvas-watermark">REDSTONE<br><b>LAB</b></div><div id="nodeMenu" class="quick-menu" hidden></div>
           <div id="emptyCanvas">
             <h2>从一条信号开始</h2>
@@ -50,7 +62,17 @@
         </div>
       </aside>
     </section>
-    <section class="bottom"><div class="bottom-card expression-card"><div class="card-head"><div><span class="panel-kicker">BOOLEAN FORM</span><h2>逻辑表达式</h2></div><button id="expressionBtn" class="small">从当前电路生成</button></div><div class="row expression-import"><input id="expressionInput" value="A ^ B" spellcheck="false"><button id="importExpression" class="small">生成电路</button></div><code id="expression">尚未生成表达式</code><div class="ai-row"><button id="askBtn" class="ai-button">✦ 让 AI 解释当前电路</button><span id="aiStatus" class="muted">需要先配置 API</span></div><div id="aiOutput" class="ai-output chat-log"><div class="chat-empty">还没有对话。可以直接提问当前电路。</div></div><div class="chat-row"><input id="chatInput" placeholder="问问当前电路，例如：第 2 位的进位从哪里来？"><button id="chatSend" class="small">发送</button><button id="chatClear" class="small">清空</button></div></div><div class="bottom-card"><div class="card-head"><div><span class="panel-kicker">VALIDATION</span><h2>验证信息</h2></div><span id="validation" class="muted">尚未验证</span></div><ul id="messages"><li>添加组件开始设计。</li></ul><div class="metric-row"><span>模块数量 <b id="metricNodes">0</b></span><span>连线数量 <b id="metricWires">0</b></span></div></div></section>
+    <section class="bottom"><div class="bottom-card expression-card"><div class="card-head"><div><span class="panel-kicker">BOOLEAN FORM</span><h2>逻辑表达式</h2></div><button id="expressionBtn" class="small">从当前电路生成</button></div><div class="formula-tools">
+<button class="small" data-formula="S = A ^ B&#10;C = A &amp; B">半加器</button>
+<button class="small" data-formula="S = A ^ B ^ Cin&#10;Cout = (A &amp; B) | ((A ^ B) &amp; Cin)">全加器</button>
+<button class="small" data-formula="Y = Sel ? B : A">二选一</button>
+<button class="small" data-formula="Y0 = !A &amp; !B&#10;Y1 = !A &amp; B&#10;Y2 = A &amp; !B&#10;Y3 = A &amp; B">2 位译码器</button>
+</div>
+<textarea id="expressionInput" rows="4" aria-label="逻辑表达式" spellcheck="false">S = A ^ B
+C = A &amp; B</textarea>
+<div class="muted">每行一个输出，右侧变量均为输入。支持 ! &amp; ^ | 和 ? :，单式可省略输出名。</div>
+<div class="formula-tools"><span id="formulaStats" role="status"></span><button id="importExpression" class="primary">生成并替换画布</button></div>
+<code id="expression">尚未生成表达式</code><div class="ai-row"><button id="askBtn" class="ai-button">✦ 让 AI 解释当前电路</button><span id="aiStatus" class="muted">需要先配置 API</span></div><div id="aiOutput" class="ai-output chat-log"><div class="chat-empty">还没有对话。可以直接提问当前电路。</div></div><div class="chat-row"><input id="chatInput" placeholder="问问当前电路，例如：第 2 位的进位从哪里来？"><button id="chatSend" class="small">发送</button><button id="chatClear" class="small">清空</button></div></div><div class="bottom-card"><div class="card-head"><div><span class="panel-kicker">VALIDATION</span><h2>验证信息</h2></div><span id="validation" class="muted">尚未验证</span></div><ul id="messages"><li>添加组件开始设计。</li></ul><div class="metric-row"><span>模块数量 <b id="metricNodes">0</b></span><span>连线数量 <b id="metricWires">0</b></span></div></div></section>
   </main>
 </div>
 <div id="drawerBackdrop" class="drawer-backdrop"></div>
@@ -65,16 +87,18 @@
     <button id="mcNew" aria-pressed="true">新建存档</button>
     <button id="mcExisting" aria-pressed="false">已有存档</button>
   </div>
-  <div class="mc-mode-note"><b>导出模式</b><span>选择是否把逻辑编译成真实红石方块。物理模式首版支持单输入串联非门，或双输入 AND/OR/NAND/NOR/XOR，或共享输入半加器、全加器。</span><label class="mc-mode-select">模式<select id="mcMode"><option value="physical">物理红石结构</option></select></label></div>
+  <div class="mc-mode-note"><label class="mc-mode-select">导出模式<select id="mcMode"><option value="physical">物理红石结构</option><option value="panel">数据包面板 · 记分板运算</option></select></label>
+    <span id="mcModeHint"></span></div>
   <div id="mcPreview" hidden>
     <div class="mc-caption"><b>端口与初始电平</b><span id="mcSize"></span></div>
-    <div id="mcPins"></div>
+    <div id="mcRows" hidden></div><div id="mcPins"></div>
     <div class="mc-caption"><span id="mcInputCount"></span><span id="mcOutputCount"></span></div>
     <div class="mc-models">
       <span id="mcModelStatus" role="status">可选原版模型 · 本地读取<br>从 .minecraft/versions 选择客户端</span>
       <button type="button" class="small" id="mcChooseJar">选择游戏 JAR</button>
       <input type="file" id="mcJar" accept=".jar" hidden>
     </div>
+    <label id="layoutChoice" hidden>进位加法器布局　<select id="adderLayout"><option value="stacked">垂直叠层 · 每位一层</option><option value="linear">水平直排</option></select></label>
     <div id="mcPhysicalPreview" class="mc-physical-preview" hidden></div>
   </div>
   <div id="mcWorldInfo">
@@ -83,9 +107,9 @@
   </div>
   <div id="mcPackInfo" hidden>
     <ol>
-      <li>退出世界并备份存档。把下载的物理结构安装包 ZIP 原样放入该世界的 <code>datapacks</code> 文件夹，无需解压。它只负责落方块，电路运行依靠红石本身。</li>
+      <li>退出世界并备份存档。把安装包 ZIP 原样放入该世界的 <code>datapacks</code> 文件夹。</li>
       <li>进入主世界，确保有命令权限。面朝南方 <b>+Z</b> 站在空地上，面板中心在南侧 4 格。</li>
-      <li>预览会显示原版方块模型，10 秒后消失。保持站位再放置，区域受阻会取消。靠近面板可撤销。</li>
+      <li id="mcInstallHint"></li>
     </ol>
     <div id="mcCommands" hidden>
       <div><span>预览</span><code id="mcPreviewCode"></code><button class="small" data-copy="mcPreviewCode">复制</button></div>
@@ -93,6 +117,7 @@
       <div><span>撤销</span><code id="mcUndoCode"></code><button class="small" data-copy="mcUndoCode">复制</button></div>
     </div>
   </div>
+  <p class="mc-copy">ZIP 附带当前工程，可用「加载工程」直接打开。游戏内后续修改不会同步。</p>
   <button class="primary" id="mcDownload">下载物理红石存档 ZIP</button>
   <div class="drawer-status" id="mcFeedback" role="status"></div>
   <details id="mcAdvanced">
@@ -108,9 +133,11 @@
     <div id="mcStatus" class="drawer-status" role="status"></div>
   </details>
 </aside>
-<script src="simulation.js?v=world47"></script>
-<script src="minecraft-archive.js?v=world47"></script>
-<script src="redstone-physical.js?v=world47"></script>
-<script src="minecraft-models.js?v=world47"></script>
-<script src="minecraft.js?v=world47"></script>
-<script src="app.js?v=world47"></script></body></html>
+<script src="simulation.js?v=export4"></script>
+<script src="minecraft-archive.js?v=export4"></script>
+<script src="redstone-physical.js?v=export4"></script>
+<script src="minecraft-models.js?v=export4"></script>
+<script src="minecraft.js?v=export4"></script>
+<script src="expressions.js"></script>
+<script src="adder-bus.js"></script>
+<script src="app.js?v=export4"></script></body></html>

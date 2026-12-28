@@ -261,3 +261,51 @@ test('physical world packs place the structure above the flat-world surface', ()
   assert.deepEqual(JSON.parse(files['data/minecraft/tags/functions/tick.json']), {values: [plan.namespace + ':tick']});
   assert.doesNotMatch(files['data/' + plan.namespace + '/functions/tick.mcfunction'], /scoreboard|return /);
 });
+
+test('compact rows evaluate both 16-bit chips and protect every occupied cell', () => {
+  const bus = require('../adder-bus.js');
+  const chips = [{width:16},{width:16,A:1,Cin:1}];
+  const graph = bus.build(chips);
+  const circuit = compileCircuit(graph.nodes,graph.wires);
+  const plan = layout(circuit,{},'panel',chips);
+  assert.equal(plan.pins.length,83);
+  assert.deepEqual([2*plan.radius+1,plan.depth],[35,27]);
+  assert.deepEqual(plan.rows.map(r=>r.title),['U1 · A','U1 · B','U1 · S','U2 · B','U2 · S']);
+  const files = pack(plan,true);
+  const get = name => files['data/'+plan.namespace+'/functions/'+name+'.mcfunction'];
+  const lines = get('update').trim().replaceAll(' '+plan.namespace,'').split('\n')
+    .filter(line=>!line.endsWith(' run return 0'));
+  const blocks = new Map();
+  const air = new Set([...get('build').matchAll(/if block (~\S* ~\S* ~\S*) minecraft:air/g)].map(m=>m[1]));
+  const undo = new Set([...get('check').matchAll(/setblock (~\S* ~\S* ~\S*) minecraft:air/g)].map(m=>m[1]));
+  for (const [,at,block] of get('install').matchAll(/^setblock (~\S* ~\S* ~\S*) (.+) keep$/gm)) {
+    assert.ok(!blocks.has(at) && air.has(at) && undo.has(at),at);
+    blocks.set(at,block);
+  }
+  assert.equal(blocks.size,undo.size);
+  const pos = (p,dz) => [p.x,1,p.z+dz].map(v=>'~'+(v||'')).join(' ');
+  for (const seed of [0,1,65535,0xabc0,0x3210,0]) {
+    const signals = {};
+    for (const pin of plan.pins.filter(p=>p.type==='INPUT')) {
+      const [,word,bit] = /^(Cin|A|B|U2_B)(\d*)$/.exec(pin.label);
+      signals[pin.id] = ({Cin:seed,A:seed,B:seed*7,U2_B:seed*13}[word]>>Number(bit))&1;
+      blocks.set(pos(pin,-1),signals[pin.id]?'on':'off');
+    }
+    tick(lines,blocks);
+    const expected = circuit.evaluate(signals);
+    for (const pin of plan.pins.filter(p=>p.type==='OUTPUT'))
+      assert.equal(blocks.get(pos(pin,1)), expected[pin.id]?'minecraft:redstone_block':'minecraft:black_stained_glass',pin.label);
+  }
+});
+
+test('panel layout folds more than ten rows without overlapping pins',()=>{
+  const bus = require('../adder-bus.js');
+  const chips = Array.from({length:6},()=>({width:8}));
+  const graph = bus.build(chips);
+  const plan = layout(compileCircuit(graph.nodes,graph.wires),{},'panel',chips);
+  assert.equal(new Set(plan.pins.map(p=>[p.x,p.z].join())).size,plan.pins.length);
+  const files = pack(plan);
+  const install = files['data/'+plan.namespace+'/functions/install.mcfunction'];
+  const positions = [...install.matchAll(/^setblock (~\S* ~\S* ~\S*) /gm)].map(m=>m[1]);
+  assert.equal(positions.length,new Set(positions).size);
+});

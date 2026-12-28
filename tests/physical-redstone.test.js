@@ -355,6 +355,28 @@ test('physical compiler scales the ripple-adder layout to sixteen bits', () => {
   assert.equal(result.mode, 'physical-ripple-adder-v1');
   assert.equal(result.blocks.filter(b => b.id === 'minecraft:redstone_lamp').length, 17);
   assert.equal(PhysicalRedstone.validateElectricalContinuity(result.blocks), true);
+  const circuit = compileCircuit(nodes,wires);
+  const stacked = layout(circuit,{},'stacked');
+  const linear = layout(circuit,{},'linear');
+  assert.notEqual(stacked.namespace,linear.namespace);
+  const flat = PhysicalRedstone.compile(linear);
+  assert.equal(Math.max(...flat.blocks.map(b=>b.x)),1587);
+  assert.equal(PhysicalRedstone.validateElectricalContinuity(flat.blocks),true);
+  assert.deepEqual(result.floors,{count:16,pitch:5});
+  assert.equal(Math.max(...result.blocks.map(b=>b.x)),87);
+  assert.equal(Math.max(...result.blocks.map(b=>b.y)),76);
+  const normalized = PhysicalRedstone.normalizeBlocks(result.blocks);
+  const cells = new Map(normalized.map(b=>[[b.x,b.y,b.z].join(),b]));
+  for (let i=0;i<15;i++) {
+    const y = 5*i+1;
+    const at = (x,dy,z) => cells.get([x,y+dy,z].join());
+    assert.equal(at(86,0,2).properties.facing,'north');
+    assert.equal(at(38,5,6).properties.facing,'south');
+    for (let d=0;d<5;d++) assert.equal(at(77-d,d,13).properties.west,'up');
+    for (const x of [80,68,56,44])
+      assert.equal(at(x,x>77?0:5,13).properties.facing,'east');
+    assert.equal(at(38,5,4).properties.south,'side');
+  }
 });
 
 test('physical output banks share one real input lever across outputs', () => {

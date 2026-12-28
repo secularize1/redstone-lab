@@ -314,3 +314,58 @@ body{background:#0b0e0f;color:var(--text);background-image:linear-gradient(#ffff
 @media(max-width:700px) { .feature-strip { margin-inline: -2px; } .feature-card { min-width: 190px; } .feature-connector { display: none; } .group-label { display: none; } .actions { width: 100%; } .action-group { flex: 1; } .action-group button,.file-btn { flex: 1; text-align: center; } }
 
 .voxel.cyan_concrete{background:#248b91}.voxel.orange_concrete{background:#dc8437}.voxel.repeater{background:#b6c1cf;border-color:#d66b5c}
+
+.formula-tools {display:flex;align-items:center;flex-wrap:wrap;gap:8px;margin:12px 0}
+#expressionInput {display:block;width:100%;resize:vertical;padding:12px;margin-bottom:8px;background:#0d1212;border:1px solid #354441;color:#d7f6ee;font:14px/1.65 monospace}
+#expressionInput:focus {outline:1px solid var(--cyan)}
+#formulaStats {flex:1;color:var(--cyan);font-size:12px}
+#expressionInput[aria-invalid=true] ~ div #formulaStats {color:#ffac83}
+#importExpression:disabled {opacity:.45;cursor:not-allowed}
+#expression {white-space:pre-wrap;overflow-wrap:anywhere}
+#editFormula {width:100%;margin-bottom:8px;color:var(--cyan)}
+
+#nodes,#wires {transform-origin:0 0}
+#wires {overflow:visible}
+.view-tools {display:flex;gap:5px;align-items:center;padding:6px 14px;border-bottom:1px solid #283631}
+.view-tools select,.mc-physical-preview select {width:auto;padding:5px 8px;font-size:12px}
+#bitNav {margin-right:auto}
+#zoomReset {min-width:56px;font-variant-numeric:tabular-nums}
+#layoutChoice {color:#c5dfd7;font-size:12px}
+#adderLayout {width:auto}
+.sidebar {overflow-y:auto}
+.quick-menu[hidden] {display:none}
+.view-tools select {background:#1a2625;color:#d2ebe2;border:1px solid #405953;border-radius:3px}
+.node.in-bit:not(.selected) {border-color:#70bda2}
+
+.view-tools:has(#chipTools:not([hidden])) > button:not(#foldBtn),
+.canvas.folded > :not(#chipBoard) {display:none}
+#chipTools {margin-left:auto}
+#chipBoard {position:absolute;inset:0;overflow:auto;cursor:default;padding:24px 14px;touch-action:pan-y;user-select:text}
+#chipBoard::before {content:"输入十进制、0x 十六进制或 0b 二进制，按 Enter 应用。新增芯片后可选择前级信号源。";display:block;margin:0 auto 16px;max-width:620px;font-size:12px;color:#a5bcb4;line-height:1.7}
+.adder-card {max-width:620px;margin:auto;background:#121c1c;border:1px solid #54766c;border-radius:6px;box-shadow:0 8px 24px #0005;container-type:inline-size}
+.adder-card + .adder-card {margin-top:26px}
+.adder-card header {display:flex;justify-content:space-between;align-items:center;padding:12px 16px;background:#1c302b;color:#a1f0d5;font-size:14px}
+.bus-row {display:grid;grid-template-columns:80px 106px 92px 1fr;gap:10px;align-items:center;padding:12px 16px;border-top:1px solid #293937;font:13px monospace;color:#daeee6}
+.bus-row b {color:#83e4c2}
+.bus-row span {font:12px sans-serif;color:#9db3ae}
+.bus-row input,.bus-row select {box-sizing:border-box;width:100%;min-width:0;background:#0b1413;border:1px solid #406359;border-radius:3px;padding:7px;color:#d5ede5;font:13px monospace}
+.bus-row input:invalid {border-color:#fa9167}
+.bus-row input,.bus-row output {text-align:right}
+.bus-row code {justify-self:end;color:#a2c1bb;white-space:pre-wrap}
+.bus-result b,.bus-result output {color:#ffc77b}
+.bus-result output {padding:7px;font-weight:700}
+.bus-result[data-pin=S] {border-top:2px solid #49615b}
+@container (max-width:540px) {
+ .bus-row {grid-template-columns:1fr 1.3fr 1fr;gap:6px;padding:9px}
+ .bus-row code {grid-column:1/-1}
+}
+
+#mcPins[hidden],.mc-models[hidden] {display:none}
+#mcRows {font-size:12px;color:#a8bdb8;margin:14px 0}
+#mcRows section {display:flex;gap:4px;flex-wrap:wrap;margin:10px 0;padding:9px;background:#0b1516;border:1px solid #2a3c38}
+#mcRows section div {width:100%;margin-bottom:4px;color:#adc5be;font:12px monospace}
+#mcRows section :is(button,span) {display:inline-grid;place-items:center;font:11px monospace;min-width:29px;padding:6px 3px;border-radius:3px;color:#ffc77b;background:#31291f;border:1px solid #584328}
+#mcRows section button {color:#91decf;background:#142e2b;border-color:#28544e;cursor:pointer}
+#mcRows section button[data-on="1"] {background:#80e3c8;color:#071914}
+#mcRows section span[data-on="1"] {background:#ffcc78;color:#281606}
+#mcRows p {color:#9adbc9;line-height:1.8}

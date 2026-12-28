@@ -1,7 +1,86 @@
 const palette=["AND","OR","NOT","XOR","XNOR","NAND","NOR","MUX2","DECODER2","INPUT","OUTPUT"];
 const state = {nodes: [], wires: [], next: 1, signals: {}, activePort: null, selected: null};
-const view = {x: 0, y: 0};
-function applyView(){const t=`translate(${view.x}px,${view.y}px)`;nodesEl.style.transform=t;wiresEl.style.transform=t}
+const view = {x: 0, y: 0, scale: 1};
+function applyView() {
+  const t = `translate(${view.x}px,${view.y}px) scale(${view.scale})`;
+  nodesEl.style.transform = wiresEl.style.transform = t;
+  byId('zoomReset').textContent = Math.round(view.scale*100) + '%';
+}
+function frameNodes(nodes, limit=1) {
+  if (!nodes.length) return;
+  const xs = nodes.map(n=>n.x), ys = nodes.map(n=>n.y);
+  const left = Math.min(...xs), top = Math.min(...ys);
+  const width = Math.max(...xs)-left+160, height = Math.max(...ys)-top+100;
+  const w = canvasEl.clientWidth, h = canvasEl.clientHeight;
+  view.scale = Math.max(.03, Math.min(limit,(w-36)/width,(h-36)/height));
+  view.x = (w-width*view.scale)/2-left*view.scale;
+  view.y = (h-height*view.scale)/2-top*view.scale;
+  applyView();
+}
+function zoomTo(scale) {
+  const ratio = Math.max(.03,Math.min(2,scale))/view.scale;
+  view.x += (canvasEl.clientWidth/2-view.x)*(1-ratio);
+  view.y += (canvasEl.clientHeight/2-view.y)*(1-ratio);
+  view.scale *= ratio;
+  applyView();
+}
+function carryPath(a,b,source,target) {
+  if (!source || !target) return null;
+  const from = /^(U\d+_)?OR\d+$/.exec(source.name);
+  const to = /^(U\d+_)?(SUM\d+|AND\d+b)$/.exec(target.name);
+  if (!from || !to || from[1]!==to[1]) return null;
+  const exit = a.x+28, entry = b.x-29, lane = source.y+119;
+  if (target.x-source.x>500 && target.y<source.y) {
+    // Enter the next bank above its first row, outside the input columns.
+    const top = target.y-(target.type==='AND' ? 110 : 0)-32;
+    const gutter = source.x+424;
+    return `H ${exit} V ${lane} H ${gutter} V ${top} H ${entry} V ${b.y} H ${b.x}`;
+  }
+  if (target.y>source.y && target.x<source.x)
+    return `H ${exit} V ${lane} H ${entry} V ${b.y} H ${b.x}`;
+  return null;
+}
+
+function refreshBits() {
+  const select = byId('bitSelect');
+  const previous = select.value;
+  const names = new Set(state.nodes.map(n=>n.name));
+  select.replaceChildren(new Option('全图',''));
+  for (let j=0; j<(chips?.length || 1); j++) {
+    const pre = AdderBus.prefix(j);
+    const title = chips?.length>1 ? 'U'+(j+1)+' · ' : '';
+    for (let i=0; names.has(pre+'SUM'+i) && names.has(pre+'OR'+i); i++) {
+      const option = new Option(title+'第 '+i+' 位',pre+i);
+      option.dataset.prefix = pre;
+      option.dataset.bit = i;
+      select.add(option);
+    }
+  }
+  byId('bitNav').hidden = select.length < 3;
+  select.value = previous;
+  if (select.selectedIndex < 0) select.selectedIndex = 0;
+  if (!byId('bitNav').hidden && select.selectedIndex) focusBit(select.selectedIndex,false);
+}
+function markBit(group) {
+  const ids = new Set(group.map(n=>n.id));
+  for (const el of nodesEl.children) el.classList.toggle('in-bit',ids.has(el.dataset.id));
+}
+function focusBit(index, move=true) {
+  const select = byId('bitSelect');
+  select.selectedIndex = Math.max(0,Math.min(select.length-1,index));
+  if (!select.selectedIndex) return centerCanvas();
+  const option = select.selectedOptions[0];
+  const pre = option.dataset.prefix, i = Number(option.dataset.bit);
+  const names = new Set(['A'+i,'B'+i,'XOR'+i,'SUM'+i,'AND'+i+'a','AND'+i+'b',
+    'OR'+i,'S'+i].map(label=>pre+label));
+  if (!i) names.add(pre+'Cin');
+  if (select.options[select.selectedIndex+1]?.dataset.prefix!==pre) names.add(pre+'Cout');
+  const group = state.nodes.filter(n=>names.has(n.name));
+  markBit(group);
+  if (!move) return;
+  frameNodes(group);
+  byId('status').textContent = option.text+' · '+pre+(i ? 'OR'+(i-1) : 'Cin')+' → '+pre+'OR'+i;
+}
 const history = [], future = [];
 const byId = id => document.getElementById(id);
 const canvasEl = byId('canvas'), nodesEl = byId('nodes'), wiresEl = byId('wires');
@@ -11,13 +90,158 @@ let circuit, values;
 let upstream = new Set();
 let incoming = new Map();
 
+let chips = null;
+const board = byId('chipBoard');
+function setFolded(enabled) {
+  state.folded = !!(chips && enabled);
+  board.hidden = !state.folded;
+  byId('foldBtn').hidden = !chips;
+  byId('foldBtn').textContent = state.folded ? '展开电路' : '折叠芯片';
+  byId('foldBtn').setAttribute('aria-pressed',String(state.folded));
+  const wasFolded = canvasEl.classList.contains('folded');
+  canvasEl.classList.toggle('folded',state.folded);
+  if (wasFolded && !state.folded) showTrace(state.selected);
+  byId('chipTools').hidden = !state.folded;
+  byId('bitNav').hidden = state.folded || byId('bitSelect').length<3;
+  if (state.folded) {
+    cancelPort();
+    showTrace(null);
+    updateWords();
+    byId('status').textContent = chips.length+' 颗芯片 · 低位对齐';
+    byId('selectionHint').textContent = '点击右侧输出可展开电路并追踪信号';
+  }
+}
+byId('foldBtn').onclick = () => {
+  setFolded(!state.folded);
+  if (!state.folded) centerCanvas();
+};
+
+function changeChips(config) {
+  const graph = AdderBus.build(config,state);
+  record();
+  Object.assign(state,graph,{selected:null,folded:true});
+  render();
+}
+byId('addChip').onclick = () => {
+  changeChips([...chips,{width:Number(byId('chipWidth').value)}]);
+  board.lastElementChild.scrollIntoView({block:'nearest'});
+};
+
+function renderBoard() {
+  chips = AdderBus.recognize(state);
+  board.replaceChildren();
+  if (!chips) return;
+  byId('chipWidth').value = chips.at(-1).width;
+  chips.forEach((chip,i)=>{
+    const card = document.createElement('section');
+    card.className = 'adder-card';
+    const header = document.createElement('header');
+    header.innerHTML = `<strong>U${i+1}　${chip.width} 位加法器</strong><button class="small">查看内部 ↗</button>`;
+    header.querySelector('button').onclick = () => {
+      setFolded(false);
+      const pre = AdderBus.prefix(i);
+      frameNodes(state.nodes.filter(n=>i ? n.name.startsWith(pre) : !/^U\d+_/.test(n.name)));
+      byId('status').textContent = 'U'+(i+1)+' · 门级电路';
+    };
+    if (i && i===chips.length-1) {
+      const remove = document.createElement('button');
+      remove.className = 'small';
+      remove.textContent = '移除末级';
+      remove.onclick = () => changeChips(chips.slice(0,-1));
+      header.append(remove);
+    }
+    card.append(header);
+    for (const pin of ['A','B','Cin','S','Cout']) {
+      const input = ['A','B','Cin'].includes(pin);
+      const width = ['Cin','Cout'].includes(pin) ? 1 : chip.width;
+      const label = pin+(width===1?'':'['+(width-1)+':0]');
+      const row = document.createElement('div');
+      row.className = 'bus-row'+(input?'':' bus-result');
+      row.dataset.pin = pin;
+      row.innerHTML = `<b>${label}</b><span></span><output></output><code></code>`;
+      const slot = row.querySelector('span');
+      const title = 'U'+(i+1)+' '+label;
+      if (input && i) {
+        const select = document.createElement('select');
+        select.setAttribute('aria-label',title+' 信号源');
+        select.add(new Option('本地输入',0));
+        for (let j=0;j<i;j++) {
+          if (width===1 || chips[j].width===width)
+            select.add(new Option('U'+(j+1)+(width===1?' · Cout':' · S'),j+1));
+        }
+        select.value = chip[pin] || 0;
+        select.onchange = () => {
+          const config = chips.map(c=>({...c}));
+          config[i][pin] = Number(select.value);
+          changeChips(config);
+        };
+        slot.append(select);
+      } else slot.textContent = input ? '本地输入' : '输出';
+      if (input && !chip[pin]) {
+        const field = document.createElement('input');
+        field.setAttribute('aria-label',title);
+        field.spellcheck = false;
+        field.oninput = () => field.setCustomValidity('');
+        field.onchange = () => {
+          let value;
+          try { value = AdderBus.parseWord(field.value,width); }
+          catch (error) {
+            field.setCustomValidity(error.message);
+            field.reportValidity();
+            return;
+          }
+          record();
+          const ids = wordIds(i,pin);
+          ids.forEach((id,k)=>state.signals[id]=(value>>k)&1);
+          refreshSignals();
+        };
+        field.onkeydown = e => {
+          if (e.key==='Enter') field.blur();
+          if (e.key==='Escape') { updateWords(); field.blur(); }
+        };
+        row.querySelector('output').replaceWith(field);
+      }
+      card.append(row);
+    }
+    board.append(card);
+  });
+}
+
+function wordIds(index,pin) {
+  const width = ['Cin','Cout'].includes(pin) ? 1 : chips[index].width;
+  return Array.from({length:width},(_,k)=>{
+    const label = pin+(width===1?'':k);
+    const name = AdderBus.source(chips,index,label);
+    return state.nodes.find(n=>n.name===name).id;
+  });
+}
+function updateWords() {
+  if (!chips) return;
+  Array.from(board.children).forEach((card,i)=>{
+    for (const row of card.querySelectorAll('.bus-row')) {
+      const bits = wordIds(i,row.dataset.pin).map(id=>values[id]).reverse().join('');
+      const field = row.querySelector('input,output');
+      field.value = parseInt(bits,2);
+      field.setCustomValidity('');
+      row.querySelector('code').textContent = bits.match(/.{1,4}/g).join(' ');
+    }
+  });
+}
+
 function snapshot() {
   const {nodes, wires, next, signals} = state;
-  return JSON.stringify({nodes, wires, next, signals});
+  return JSON.stringify({nodes, wires, next, signals, folded:!!state.folded, viewport:view, bit:byId('bitSelect').value});
 }
 function restore(raw) {
-  Object.assign(state, JSON.parse(raw), {selected: null, activePort: null});
+  const {viewport,bit,...graph} = JSON.parse(raw);
+  Object.assign(state, graph, {selected: null, activePort: null});
+  Object.assign(view,viewport);
+  applyView();
   render();
+  byId('bitSelect').value = bit;
+  refreshBits();
+  setFolded(state.folded);
+  if (!bit) markBit([]);
 }
 function record() {
   history.push(snapshot());
@@ -43,10 +267,11 @@ function appendNode(type, x, y, name) {
 }
 function addNode(type) {
   record();
+  if (state.folded) { setFolded(false); centerCanvas(); }
   // Fill free space in the current viewport first, then pan to the next free row.
-  const left = -view.x + 20;
-  const right = left + canvasEl.clientWidth - 168;
-  let y = -view.y + 20, x = left;
+  const left = -view.x/view.scale + 20;
+  const right = left + canvasEl.clientWidth/view.scale - 168;
+  let y = -view.y/view.scale + 20, x = left;
   while (state.nodes.some(n => Math.abs(n.x - x) < 170 && Math.abs(n.y - y) < 105)) {
     x += 180;
     if (x > right) {
@@ -64,8 +289,8 @@ function getPort(id, kind, name) {
   const el = ports.get(portKey(id, kind, name));
   if (!el) return null;
   const r = el.getBoundingClientRect(), c = canvasEl.getBoundingClientRect();
-  return {x: r.left - c.left - view.x + r.width / 2,
-          y: r.top - c.top - view.y + r.height / 2};
+  return {x: (r.left - c.left - view.x + r.width / 2)/view.scale,
+          y: (r.top - c.top - view.y + r.height / 2)/view.scale};
 }
 function connect(a, b) {
   if (a.kind !== 'out' || b.kind !== 'in') return;
@@ -112,14 +337,19 @@ function render() {
   byId('emptyCanvas').hidden = state.nodes.length > 0;
   byId('gateCount').textContent = (state.nodes.length - circuit.inputs.length - circuit.outputs.length) + ' 个门';
   byId('expression').textContent = '尚未生成表达式';
+  renderBoard();
+  refreshBits();
   renderControls();
   refreshSignals(true);
   validate();
+  setFolded(state.folded);
   byId('metricNodes').textContent = state.nodes.length;
   byId('metricWires').textContent = state.wires.length;
 }
 
 function drawWires() {
+  if (canvasEl.classList.contains('folded')) return;
+  const lookup = new Map(state.nodes.map(n=>[n.id,n]));
   wiresEl.replaceChildren();
   for (const w of state.wires) {
     const a = getPort(w.from.id, 'out', w.from.name);
@@ -131,7 +361,8 @@ function drawWires() {
     const curve = w.from.id === w.to.id
       ? `C ${a.x + 75} ${a.y + 88}, ${b.x - 75} ${b.y + 88}, ${b.x} ${b.y}`
       : `C ${a.x + reach} ${a.y}, ${b.x - reach} ${b.y}, ${b.x} ${b.y}`;
-    path.setAttribute('d', `M ${a.x} ${a.y} ${curve}`);
+    const bus = carryPath(a,b,lookup.get(w.from.id),lookup.get(w.to.id));
+    path.setAttribute('d', `M ${a.x} ${a.y} ${bus || curve}`);
     path.setAttribute('class', 'wire');
     path.dataset.level = values[w.from.id] ?? '?';
     path.classList.toggle('dim', !!state.selected && !upstream.has(w.to.id));
@@ -164,7 +395,7 @@ function showTrace(id) {
   byId('clearTrace').hidden = !n;
   const hint = byId('selectionHint');
   if (!n) {
-    hint.textContent = '点选模块追踪上游信号，按住中键拖动画布';
+    hint.textContent = state.folded ? '点击右侧输出可展开电路并追踪信号' : '点选模块追踪上游信号，按住中键拖动画布';
     return;
   }
   const parts = defs[n.type].inputs.map(pin => {
@@ -188,10 +419,16 @@ function renderControls() {
     button.title = '定位并追踪 ' + n.name;
     button.onclick = () => {
       cancelPort();
+      if (state.folded) setFolded(false);
       if (state.selected === n.id) return showTrace(null);
       showTrace(n.id);
       // Leave room on the left for the upstream gates.
-      canvasEl.scrollTo(n.x + 180 - canvasEl.clientWidth, n.y + 45 - canvasEl.clientHeight / 2);
+      const output = /^(U\d+_)?(?:S(\d+)|Cout)$/.exec(n.name);
+      const options = Array.from(byId('bitSelect').options);
+      const target = output && options.filter(o=>o.dataset.prefix===(output[1]||'') &&
+        (output[2]===undefined || o.dataset.bit===output[2])).at(-1);
+      if (target) focusBit(target.index);
+      else frameNodes(state.nodes.filter(node=>node.id===n.id || incoming.get(n.id).some(w=>w.from.id===node.id)));
       canvasEl.scrollIntoView({block: 'nearest'});
     };
     result.append(button);
@@ -220,6 +457,7 @@ function toggleInput(id) {
 // Only changes to the graph or the visible page require rebuilding the truth table.
 function refreshSignals(rebuild = false) {
   values = circuit.evaluate(state.signals);
+  updateWords();
   for (const el of nodesEl.children) {
     const id = el.dataset.id;
     const level = values[id] ?? '?';
@@ -327,7 +565,7 @@ byId('nextPage').onclick = () => renderTruth(truthPage + 1n);
 byId('clearTrace').onclick = () => showTrace(null);
 byId('tryHalf').onclick = () => preset('half');
 canvasEl.addEventListener('click', e => {
-  if (e.target.closest('.port, #emptyCanvas') || (movedNode && e.detail && e.target.closest('.node'))) return;
+  if (state.folded || e.target.closest('.port, #emptyCanvas') || (movedNode && e.detail && e.target.closest('.node'))) return;
   cancelPort();
   const id = e.target.closest('.node')?.dataset.id;
   showTrace(id && id !== state.selected ? id : null);
@@ -353,12 +591,68 @@ function validate() {
   byId('status').textContent = issues.length ? '请检查连线 · ' + issues.length + ' 个问题' : '实时仿真';
 }
 
-function importExpression(text){const token=/\s*(?:([A-Za-z_][A-Za-z0-9_]*)|([!~&|^()]))/g;let t=[],m,last=0;while((m=token.exec(text))){if(m.index!==last)throw Error('表达式包含无法识别的字符');t.push(m[1]||m[2]);last=token.lastIndex}if(last!==text.length)throw Error('表达式包含无法识别的字符');let i=0;function pk(){return t[i]}function take(x){if(x&&pk()!==x)throw Error('缺少 '+x);return t[i++]}function Or(){let x=Xor();while(pk()==='|'){take();x=['OR',x,Xor()]}return x}function Xor(){let x=And();while(pk()==='^'){take();x=['XOR',x,And()]}return x}function And(){let x=Unary();while(pk()==='&'){take();x=['AND',x,Unary()]}return x}function Unary(){if(pk()==='!'||pk()==='~'){take();return['NOT',Unary()]}if(pk()==='('){take();let x=Or();take(')');return x}const x=take();if(!x||!/^[A-Za-z_]/.test(x))throw Error('需要变量');return x}const tree=Or();if(i<t.length)throw Error('多余符号 '+pk());reset();const height=x=>typeof x==='string'?0:1+Math.max(height(x[1]),x[2]?height(x[2]):0);const rootHeight=height(tree);let labels=Object.create(null),leafRow=0;function emit(x,level){if(typeof x==='string'){if(!labels[x]){const id=appendNode('INPUT',45,55+leafRow*105,x);labels[x]=id;leafRow++}return labels[x]}const a=emit(x[1],level+1),b=x[2]?emit(x[2],level+1):null;const children=[a,b].filter(Boolean).map(id=>state.nodes.find(n=>n.id===id));const y=children.reduce((sum,n)=>sum+n.y,0)/children.length;const id=appendNode(x[0],45+(rootHeight-level)*210,y);if(!b)state.wires.push({from:{id:a,kind:'out',name:'Y'},to:{id,kind:'in',name:'A'}});else state.wires.push({from:{id:a,kind:'out',name:'Y'},to:{id,kind:'in',name:'A'}},{from:{id:b,kind:'out',name:'Y'},to:{id,kind:'in',name:'B'}});return id}const source=emit(tree,0),root=state.nodes.find(n=>n.id===source),out=appendNode('OUTPUT',root.x+220,root.y);state.wires.push({from:{id:source,kind:'out',name:'Y'},to:{id:out,kind:'in',name:'A'}});render()}
-function generateExpression(){const memo=new Map();function signal(id){if(memo.has(id))return memo.get(id);const n=state.nodes.find(x=>x.id===id);if(!n)throw Error('找不到节点');if(n.type==='INPUT'){memo.set(id,n.name);return n.name}const parts=defs[n.type].inputs.map(p=>{const w=state.wires.find(x=>x.to.id===id&&x.to.name===p);if(!w)throw Error(`${n.name} 的输入 ${p} 未连接`);return signal(w.from.id)});const op={AND:'&',OR:'|',XOR:'^'}[n.type];const text=n.type==='NOT'?`!(${parts[0]})`:n.type==='XNOR'?`!(${parts[0]} ^ ${parts[1]})`:n.type==='NAND'?`!(${parts[0]} & ${parts[1]})`:n.type==='NOR'?`!(${parts[0]} | ${parts[1]})`:n.type==='MUX2'?`(${parts[2]} ? ${parts[1]} : ${parts[0]})`:n.type==='DECODER2'?`decode2(${parts.join(', ')})`:`(${parts.join(` ${op} `)})`;memo.set(id,text);return text}try{const outs=state.nodes.filter(n=>n.type==='OUTPUT');if(outs.some(n=>values[n.id]==null))throw Error('部分输出未知，请查看验证信息');if(!outs.length)throw Error('没有输出端');const text=outs.map(n=>`${n.name} = ${signal(state.wires.find(w=>w.to.id===n.id)?.from.id)}`).join('\n');byId('expression').textContent=text;byId('status').textContent='已生成表达式'}catch(e){byId('expression').textContent=e.message;byId('status').textContent='表达式生成失败'}}
-function save() {
+function generateExpression() {
+  const memo = new Map(), labels = new Map(), used = new Set();
+  for (const node of [...circuit.inputs, ...circuit.outputs]) {
+    const base = /^[a-z_]\w*$/i.test(node.name) ? node.name : node.type + '_' + labels.size;
+    let label = base;
+    for (let i = 2; used.has(label); i++) label = base + '_' + i;
+    labels.set(node.id, label);
+    used.add(label);
+  }
+
+  function signal(id, port) {
+    const key = id + ':' + port;
+    if (memo.has(key)) return memo.get(key);
+    const node = state.nodes.find(n => n.id === id);
+    if (node.type === 'INPUT') return labels.get(id);
+    const parts = defs[node.type].inputs.map(pin => {
+      const wire = state.wires.find(w => w.to.id === id && w.to.name === pin);
+      if (!wire) throw Error(node.name + ' 的输入 ' + pin + ' 未连接');
+      return signal(wire.from.id, wire.from.name);
+    });
+    const [a,b,s] = parts;
+    let text;
+    switch (node.type) {
+      case 'OUTPUT': return a;
+      case 'NOT': text = `!(${a})`; break;
+      case 'MUX2': text = `(${s} ? ${b} : ${a})`; break;
+      case 'DECODER2': {
+        const index = defs.DECODER2.outputs.indexOf(port);
+        text = `(${index & 2 ? a : '!(' + a + ')'} & ${index & 1 ? b : '!(' + b + ')'})`;
+        break;
+      }
+      default: {
+        const op = {AND:'&', NAND:'&', OR:'|', NOR:'|', XOR:'^', XNOR:'^'}[node.type];
+        const inverted = ['NAND','NOR','XNOR'].includes(node.type);
+        text = `${inverted ? '!' : ''}(${a} ${op} ${b})`;
+      }
+    }
+    if (text.length > 16000) throw Error('表达式展开过长');
+    memo.set(key,text);
+    return text;
+  }
+
+  try {
+    if (!circuit.outputs.length) throw Error('没有输出端');
+    if (circuit.outputs.some(n => values[n.id] == null)) throw Error('部分输出未知，请查看验证信息');
+    const text = circuit.outputs.map(n => labels.get(n.id) + ' = ' + signal(n.id)).join('\n');
+    byId('expression').textContent = text;
+    editor.value = text;
+    previewFormula();
+    byId('status').textContent = '已生成表达式';
+  } catch (error) {
+    byId('expression').textContent = error.message;
+    byId('status').textContent = '表达式生成失败';
+  }
+}
+function projectJSON() {
   const {nodes, wires, signals} = state;
-  const project = {format: 'redstone-lab.editor.v1', nodes, wires, signals};
-  download('redstone-circuit.rsl.json', JSON.stringify(project, null, 2));
+  const project = {format: 'redstone-lab.editor.v1', nodes, wires, signals, folded:!!state.folded};
+  return JSON.stringify(project);
+}
+function save() {
+  download('redstone-circuit.rsl.json',projectJSON());
 }
 
 function load(data) {
@@ -381,15 +675,26 @@ function load(data) {
       typeof w.to.id !== 'string' || typeof w.from.name !== 'string' || typeof w.to.name !== 'string'))
     throw Error('工程包含无效的连线');
   reset();
-  Object.assign(state, {nodes: data.nodes, wires: data.wires, next, signals});
+  Object.assign(state, {nodes: data.nodes, wires: data.wires, next, signals, folded:data.folded===true});
   render();
+  if (!state.folded) centerCanvas();
 }
 function reset() {
   record();
-  Object.assign(state, {nodes: [], wires: [], next: 1, signals: Object.create(null), selected: null, activePort: null});
+  Object.assign(state, {folded:false,nodes: [], wires: [], next: 1, signals: Object.create(null), selected: null, activePort: null});
+  Object.assign(view,{x:0,y:0,scale:1});
+  applyView();
   canvasEl.scrollTo(0, 0);
 }
-function preset(name){reset();const ids={};const add=(type,x,y,label)=>{return ids[label]=appendNode(type,x,y,label)};const wire=(from,fp,to,tp)=>state.wires.push({from:{id:ids[from],kind:'out',name:fp},to:{id:ids[to],kind:'in',name:tp}});if(name==='half'){add('INPUT',35,110,'A');add('INPUT',35,250,'B');add('XOR',260,110,'XOR');add('AND',260,250,'AND');add('OUTPUT',510,110,'S');add('OUTPUT',510,250,'C');wire('A','Y','XOR','A');wire('B','Y','XOR','B');wire('A','Y','AND','A');wire('B','Y','AND','B');wire('XOR','Y','S','A');wire('AND','Y','C','A')}else if(name==='full'){add('INPUT',25,65,'A');add('INPUT',25,170,'B');add('INPUT',25,275,'Cin');add('XOR',220,65,'XOR1');add('XOR',445,65,'XOR2');add('AND',220,210,'AND1');add('AND',445,220,'AND2');add('OR',650,210,'OR');add('OUTPUT',850,65,'S');add('OUTPUT',850,210,'Cout');wire('A','Y','XOR1','A');wire('B','Y','XOR1','B');wire('A','Y','AND1','A');wire('B','Y','AND1','B');wire('XOR1','Y','XOR2','A');wire('Cin','Y','XOR2','B');wire('XOR1','Y','AND2','A');wire('Cin','Y','AND2','B');wire('XOR2','Y','S','A');wire('AND1','Y','OR','A');wire('AND2','Y','OR','B');wire('OR','Y','Cout','A')}else{const width=name==='ripple16'?16:name==='ripple8'?8:4;add('INPUT',25,15,'Cin');for(let i=0;i<width;i++){const y=115+i*220;add('INPUT',25,y,`A${i}`);add('INPUT',25,y+100,`B${i}`);add('XOR',220,y,`XOR${i}`);add('XOR',420,y,`SUM${i}`);add('AND',220,y+110,`AND${i}a`);add('AND',420,y+110,`AND${i}b`);add('OR',620,y+110,`OR${i}`);add('OUTPUT',830,y,`S${i}`);wire(`A${i}`,'Y',`XOR${i}`,'A');wire(`B${i}`,'Y',`XOR${i}`,'B');wire(`A${i}`,'Y',`AND${i}a`,'A');wire(`B${i}`,'Y',`AND${i}a`,'B');wire(`XOR${i}`,'Y',`SUM${i}`,'A');wire(`XOR${i}`,'Y',`AND${i}b`,'A');wire(`AND${i}a`,'Y',`OR${i}`,'A');wire(`SUM${i}`,'Y',`S${i}`,'A');const carryIn=i===0?'Cin':`OR${i-1}`;wire(carryIn,'Y',`SUM${i}`,'B');wire(carryIn,'Y',`AND${i}b`,'B');wire(`AND${i}b`,'Y',`OR${i}`,'B')}add('OUTPUT',830,15+width*220,'Cout');wire('OR'+(width-1),'Y','Cout','A')}render()}
+function preset(name){reset();const ids={};const add=(type,x,y,label)=>{return ids[label]=appendNode(type,x,y,label)};const wire=(from,fp,to,tp)=>state.wires.push({from:{id:ids[from],kind:'out',name:fp},to:{id:ids[to],kind:'in',name:tp}});if(name==='half'){add('INPUT',35,110,'A');add('INPUT',35,250,'B');add('XOR',260,110,'XOR');add('AND',260,250,'AND');add('OUTPUT',510,110,'S');add('OUTPUT',510,250,'C');wire('A','Y','XOR','A');wire('B','Y','XOR','B');wire('A','Y','AND','A');wire('B','Y','AND','B');wire('XOR','Y','S','A');wire('AND','Y','C','A')}else if(name==='full'){add('INPUT',25,65,'A');add('INPUT',25,170,'B');add('INPUT',25,275,'Cin');add('XOR',220,65,'XOR1');add('XOR',445,65,'XOR2');add('AND',220,210,'AND1');add('AND',445,220,'AND2');add('OR',650,210,'OR');add('OUTPUT',850,65,'S');add('OUTPUT',850,210,'Cout');wire('A','Y','XOR1','A');wire('B','Y','XOR1','B');wire('A','Y','AND1','A');wire('B','Y','AND1','B');wire('XOR1','Y','XOR2','A');wire('Cin','Y','XOR2','B');wire('XOR1','Y','AND2','A');wire('Cin','Y','AND2','B');wire('XOR2','Y','S','A');wire('AND1','Y','OR','A');wire('AND2','Y','OR','B');wire('OR','Y','Cout','A')}else{
+    const width = {ripple:4,ripple8:8,ripple16:16,ripple20:20}[name];
+    Object.assign(state, AdderBus.build([{width}]));
+    state.folded = true;
+  }
+  render();
+  if (!state.folded) centerCanvas();
+}
+
 for(const type of palette){const b=document.createElement('button');b.textContent=type;b.onclick=()=>addNode(type);byId('palette').append(b)}
 
 document.querySelectorAll('.preset').forEach(button => {
@@ -400,20 +705,56 @@ byId('verifyBtn').onclick = () => {
   byId('validation').scrollIntoView({block: 'nearest'});
 };
 byId('expressionBtn').onclick = generateExpression;
-byId('importExpression').onclick = () => {
+const editor = byId('expressionInput');
+const buildButton = byId('importExpression');
+function previewFormula() {
+  const stats = byId('formulaStats');
   try {
-    importExpression(byId('expressionInput').value);
-    byId('status').textContent = '表达式已生成电路';
+    const graph = synthesize(editor.value);
+    const {inputs,outputs} = compileCircuit(graph.nodes,graph.wires);
+    const gates = graph.nodes.length - inputs.length - outputs.length;
+    stats.textContent = `${inputs.length} 输入 · ${outputs.length} 输出 · ${gates} 个门 · 复用 ${graph.reused} 次`;
+    buildButton.disabled = false;
+    return graph;
   } catch (error) {
-    byId('status').textContent = error.message;
+    stats.textContent = error.message;
+    buildButton.disabled = true;
+  } finally {
+    editor.setAttribute('aria-invalid', String(buildButton.disabled));
   }
+}
+byId('editFormula').onclick = () => {
+  editor.focus();
+  editor.scrollIntoView({block:'center'});
+};
+document.querySelectorAll('[data-formula]').forEach(button => {
+  button.onclick = () => {
+    editor.value = button.dataset.formula;
+    previewFormula();
+    editor.focus();
+  };
+});
+editor.oninput = previewFormula;
+previewFormula();
+buildButton.onclick = () => {
+  const graph = previewFormula();
+  if (!graph) return;
+  reset();
+  Object.assign(state, {nodes:graph.nodes, wires:graph.wires, next:graph.next});
+  view.x = view.y = 0;
+  applyView();
+  render();
+  canvasEl.scrollIntoView({block:'center'});
+  byId('status').textContent = '已生成电路 · Ctrl+Z 撤销';
 };
 byId('saveBtn').onclick = save;
 byId('newBtn').onclick = () => { reset(); render(); };
 byId('loadBtn').onchange = async e => {
   const file = e.target.files[0];
   if (!file) return;
-  try { load(JSON.parse(await file.text())); }
+  try {
+    load(/\.zip$/i.test(file.name) ? await MinecraftArchive.readProject(file) : JSON.parse(await file.text()));
+  }
   catch (error) { alert(error.message); }
   finally { e.target.value = ''; }
 };
@@ -466,7 +807,7 @@ nodesEl.addEventListener('pointermove', e => {
 nodesEl.addEventListener('pointerup', () => { drag = null; });
 nodesEl.addEventListener('pointercancel', () => { drag = null; });
 let wireDrag=null;
-function pointFromEvent(e){const r=canvasEl.getBoundingClientRect();return{x:e.clientX-r.left-view.x,y:e.clientY-r.top-view.y}}
+function pointFromEvent(e){const r=canvasEl.getBoundingClientRect();return{x:(e.clientX-r.left-view.x)/view.scale,y:(e.clientY-r.top-view.y)/view.scale}}
 function drawPreview(e){if(!wireDrag)return;const a=getPort(wireDrag.id,'out',wireDrag.name),b=pointFromEvent(e);if(!a)return;const mid=(a.x+b.x)/2;const path=document.createElementNS('http://www.w3.org/2000/svg','path');path.setAttribute('d',`M ${a.x} ${a.y} C ${mid} ${a.y}, ${mid} ${b.y}, ${b.x} ${b.y}`);path.setAttribute('class','wire preview');wiresEl.append(path)}
 function clearWirePreview(){wiresEl.querySelectorAll('.preview').forEach(x=>x.remove())}
 
@@ -523,13 +864,35 @@ nodesEl.addEventListener('click', e => {
 render();
 
 
-function autoLayout(){if(!state.nodes.length)return;record();const level=Object.create(null);const inputs=state.nodes.filter(n=>n.type==='INPUT');inputs.forEach(n=>level[n.id]=0);for(let pass=0;pass<state.nodes.length+1;pass++)for(const n of state.nodes){if(level[n.id]!==undefined)continue;const incoming=state.wires.filter(w=>w.to.id===n.id).map(w=>level[w.from.id]).filter(x=>x!==undefined);if(incoming.length)level[n.id]=Math.max(...incoming)+1}state.nodes.forEach(n=>{if(level[n.id]===undefined)level[n.id]=0});const groups={};state.nodes.forEach(n=>(groups[level[n.id]]??=[]).push(n));Object.entries(groups).forEach(([l,group])=>{group.sort((a,b)=>a.y-b.y);const gap=Math.max(100,Math.min(150,1050/(group.length+1)));group.forEach((n,i)=>{n.x=45+Number(l)*205;n.y=35+(i+1)*gap})});render();byId('status').textContent='画布已按信号流向整理'}
-function centerCanvas(){const xs=state.nodes.map(n=>n.x),ys=state.nodes.map(n=>n.y);if(!xs.length)return;const cx=(Math.min(...xs)+Math.max(...xs)+148)/2,cy=(Math.min(...ys)+Math.max(...ys)+90)/2;view.x=canvasEl.clientWidth/2-cx;view.y=canvasEl.clientHeight/2-cy;applyView();byId('status').textContent='已定位到电路主体'}
+function autoLayout(){
+  if(!state.nodes.length)return;
+  record();
+  if (chips) {
+    Object.assign(state,AdderBus.build(chips,state,true));
+    render();
+    if (!state.folded) centerCanvas();
+    return;
+  }
+  const level=Object.create(null);const inputs=state.nodes.filter(n=>n.type==='INPUT');inputs.forEach(n=>level[n.id]=0);for(let pass=0;pass<state.nodes.length+1;pass++)for(const n of state.nodes){if(level[n.id]!==undefined)continue;const incoming=state.wires.filter(w=>w.to.id===n.id).map(w=>level[w.from.id]).filter(x=>x!==undefined);if(incoming.length)level[n.id]=Math.max(...incoming)+1}state.nodes.forEach(n=>{if(level[n.id]===undefined)level[n.id]=0});const groups={};state.nodes.forEach(n=>(groups[level[n.id]]??=[]).push(n));Object.entries(groups).forEach(([l,group])=>{group.sort((a,b)=>a.y-b.y);const gap=Math.max(100,Math.min(150,1050/(group.length+1)));group.forEach((n,i)=>{n.x=45+Number(l)*205;n.y=35+(i+1)*gap})});render();byId('status').textContent='画布已按信号流向整理'}
+function centerCanvas() {
+  if (state.folded) setFolded(false);
+  markBit([]);
+  byId('bitSelect').selectedIndex = 0;
+  frameNodes(state.nodes);
+  byId('status').textContent = '全图 · 中键拖动平移';
+}
+byId('zoomIn').onclick = () => zoomTo(view.scale*1.3);
+byId('zoomOut').onclick = () => zoomTo(view.scale/1.3);
+byId('zoomReset').onclick = () => zoomTo(1);
+byId('bitSelect').onchange = e => focusBit(e.target.selectedIndex);
+byId('prevBit').onclick = () => focusBit(byId('bitSelect').selectedIndex-1);
+byId('nextBit').onclick = () => focusBit(byId('bitSelect').selectedIndex+1);
+
 const drawerBackdrop=byId('drawerBackdrop');
 function closeDrawers(){document.querySelectorAll('.drawer.open').forEach(x=>x.classList.remove('open'));drawerBackdrop.classList.remove('open')}
 function openDrawer(id){closeDrawers();byId(id).classList.add('open');drawerBackdrop.classList.add('open')}
 const nodeMenu=byId('nodeMenu');
-canvasEl.addEventListener('contextmenu',e=>{if(e.target.closest('.node,.port'))return;e.preventDefault();const p=pointFromEvent(e);nodeMenu.replaceChildren(...palette.map(type=>{const b=document.createElement('button');b.textContent=type;b.dataset.type=type;return b}));const r=canvasEl.getBoundingClientRect();nodeMenu.style.left=Math.min(e.clientX-r.left+canvasEl.scrollLeft,canvasEl.scrollWidth-170)+'px';nodeMenu.style.top=Math.min(e.clientY-r.top+canvasEl.scrollTop,canvasEl.scrollHeight-120)+'px';nodeMenu.hidden=false;nodeMenu.dataset.x=Math.max(0,p.x);nodeMenu.dataset.y=Math.max(0,p.y)});
+canvasEl.addEventListener('contextmenu',e=>{if(state.folded || e.target.closest('.node,.port'))return;e.preventDefault();const p=pointFromEvent(e);nodeMenu.replaceChildren(...palette.map(type=>{const b=document.createElement('button');b.textContent=type;b.dataset.type=type;return b}));const r=canvasEl.getBoundingClientRect();nodeMenu.style.left=Math.min(e.clientX-r.left+canvasEl.scrollLeft,canvasEl.scrollWidth-170)+'px';nodeMenu.style.top=Math.min(e.clientY-r.top+canvasEl.scrollTop,canvasEl.scrollHeight-120)+'px';nodeMenu.hidden=false;nodeMenu.dataset.x=Math.max(0,p.x);nodeMenu.dataset.y=Math.max(0,p.y)});
 nodeMenu.addEventListener('click',e=>{const type=e.target.dataset.type;if(!type)return;record();appendNode(type,Number(nodeMenu.dataset.x),Number(nodeMenu.dataset.y));nodeMenu.hidden=true;render()});
 document.addEventListener('pointerdown',e=>{if(!e.target.closest('#nodeMenu'))nodeMenu.hidden=true});
 byId('layoutBtn').onclick=autoLayout;byId('centerBtn').onclick=centerCanvas;byId('apiBtn').onclick=()=>openDrawer('apiDrawer');byId('aiBtn').onclick=()=>{const mount=byId('aiMount');if(!mount.contains(byId('aiOutput'))){mount.append(document.querySelector('.ai-row'),byId('aiOutput'),document.querySelector('.chat-row'))}openDrawer('aiDrawer')};drawerBackdrop.onclick=closeDrawers;document.querySelectorAll('[data-close]').forEach(b=>b.onclick=closeDrawers);document.addEventListener('keydown',e=>{if(e.key==='Escape')closeDrawers()});
@@ -549,13 +912,52 @@ function download(name, data, type = 'application/json') {
 }
 let existingWorld = false, mcModel = null;
 const mcMode = byId('mcMode');
-if (mcMode) mcMode.onchange = () => {
-  const physical = true;
-  byId('mcDownload').textContent = physical ? (existingWorld ? '下载物理结构安装包' : '下载物理红石存档') : (existingWorld ? '下载数据包 ZIP' : '下载存档 ZIP');
-  mcFeedback(physical ? '物理模式会拒绝尚未实现的拓扑，不会偷偷改用数据包模拟。' : '数据包模式会用记分板驱动面板。');
-  if (typeof showMinecraft === 'function' && byId('mcDrawer').classList.contains('open')) showMinecraft(existingWorld);
-};
+mcMode.onchange = () => showMinecraft(existingWorld);
 function builtInModel(type,value){const el=document.createElement('div');el.className='mc-fallback-model';el.textContent=type==='INPUT'?(value?'▣':'□'):(value?'●':'○');el.title=type==='INPUT'?'原版拉杆预览':'原版红石灯预览';return el}
+function renderFloors(box, result, minX, minZ) {
+  const {pitch,count} = result.floors;
+  const toolbar = document.createElement('div');
+  toolbar.className = 'formula-tools';
+  const select = document.createElement('select');
+  select.setAttribute('aria-label','预览楼层');
+  for (let i=0; i<count; i++) select.add(new Option(`第 ${i+1} 层 · 位 ${i} / ${count} 位`,i));
+  const plan = document.createElement('canvas');
+  plan.width = 900;
+  plan.height = 260;
+  plan.style.width = '100%';
+  const ctx = plan.getContext('2d');
+  const note = document.createElement('div');
+  note.className = 'preview-note';
+  const colors = {redstone_wire:'#dc6658',repeater:'#ecb680',lever:'#59ead0',
+    redstone_lamp:'#ffdf62',redstone_wall_torch:'#ff9333',redstone_torch:'#ff9333'};
+  function step(label,delta) {
+    const button = document.createElement('button');
+    button.className = 'small';
+    button.textContent = label;
+    button.onclick = () => { select.selectedIndex += delta; draw(); };
+    return button;
+  }
+  const prev = step('下层',-1), next = step('上层',1);
+  function draw() {
+    const i = select.selectedIndex;
+    prev.disabled = !i;
+    next.disabled = i===count-1;
+    ctx.clearRect(0,0,plan.width,plan.height);
+    const base = pitch*i;
+    const slice = result.blocks.filter(b=>b.y>=base && b.y<base+pitch);
+    for (const b of slice.sort((a,b)=>a.y-b.y)) {
+      const id = b.id.slice(10);
+      const size = ['lever','redstone_lamp'].includes(id) ? 16 : 9;
+      ctx.fillStyle = colors[id] || '#445863';
+      ctx.fillRect((b.x-minX)*10+15-size/2,(b.z-minZ)*10+15-size/2,size,size);
+    }
+    note.textContent = `基座相对高度 +${base+1} · 青色拉杆 A${i}、B${i}${i?'':'、Cin'} · 黄色灯 S${i}${i===count-1?'、Cout':''} · 红线沿外侧阶梯传递进位`;
+  }
+  select.onchange = draw;
+  toolbar.append(prev,select,next);
+  box.replaceChildren(toolbar,plan,note);
+  draw();
+}
 function renderPhysicalPreview(plan) {
   const box = byId('mcPhysicalPreview');
   if (!box) return;
@@ -566,6 +968,9 @@ function renderPhysicalPreview(plan) {
     const blocks = result.blocks;
     const minX = Math.min(...blocks.map(b => b.x)), minZ = Math.min(...blocks.map(b => b.z));
     const maxX = Math.max(...blocks.map(b => b.x)), maxZ = Math.max(...blocks.map(b => b.z));
+    const ys = blocks.map(b=>b.y);
+    byId('mcSize').textContent = [maxX-minX+1, Math.max(...ys)-Math.min(...ys)+1, maxZ-minZ+1].join(' × ')+' 格';
+    if (result.floors) return renderFloors(box,result,minX,minZ);
     const scale = 24;
     const stage = document.createElement('div');
     stage.className = 'voxel-stage';
@@ -595,6 +1000,8 @@ function renderPhysicalPreview(plan) {
     note.className = 'preview-note';
     note.textContent = '当前电路暂时没有可用的物理布局 · ' + error.message;
     box.append(note);
+    byId('mcDownload').disabled = true;
+    mcFeedback('可切换到数据包面板进行导出。',true);
   }
 }
 function mcFeedback(message, warning = false) {
@@ -603,21 +1010,87 @@ function mcFeedback(message, warning = false) {
   feedback.classList.toggle('warning', warning);
 }
 
+function renderPanelRows(plan) {
+  const box = byId('mcRows');
+  box.hidden = !plan.rows;
+  box.replaceChildren();
+  if (!plan.rows) return;
+  byId('mcSize').textContent = `${2*plan.radius+1} × 3 × ${plan.depth} 格`;
+  const heading = document.createElement('strong');
+  heading.textContent = `${plan.rows.length} 排 · 面朝南方，左侧为高位`;
+  box.append(heading);
+  for (const row of plan.rows) {
+    const strip = document.createElement('section');
+    const caption = document.createElement('div');
+    caption.textContent = row.title+'　X '+row.x+'　Z +'+row.z;
+    strip.append(caption);
+    const pins = plan.pins.filter(p=>p.z===row.z && Math.abs(p.x-row.x)<=row.radius)
+      .sort((a,b)=>b.x-a.x);
+    for (const pin of pins) {
+      const input = pin.type==='INPUT';
+      const dot = document.createElement(input?'button':'span');
+      dot.textContent = pin.label.replace(/^U\d+_/,'');
+      dot.title = pin.label+' = '+pin.value;
+      dot.dataset.on = pin.value;
+      if (input) {
+        dot.setAttribute('aria-label','切换 '+pin.label);
+        dot.setAttribute('aria-pressed',String(!!pin.value));
+        dot.onclick = () => {
+          toggleInput(pin.id);
+          showMinecraft(existingWorld);
+          box.querySelectorAll('section')[plan.rows.indexOf(row)].children[pins.indexOf(pin)+1].focus({preventScroll:true});
+          if (existingWorld) mcFeedback('输入已改变，请使用更新后的安装包和命令。');
+        };
+      }
+      strip.append(dot);
+    }
+    box.append(strip);
+  }
+  const links = [];
+  chips?.forEach((chip,i)=>{
+    for (const pin of ['A','B','Cin']) if (chip[pin])
+      links.push(`U${chip[pin]}.${pin==='Cin'?'Cout':'S'} → U${i+1}.${pin}`);
+  });
+  if (links.length) {
+    const summary = document.createElement('p');
+    summary.textContent = '内部连接　'+links.join('　·　');
+    box.append(summary);
+  }
+}
+
+function exportPlan() {
+  const panel = mcMode.value==='panel';
+  const ripple = chips?.length===1 && !panel;
+  byId('layoutChoice').hidden = !ripple;
+  if (!panel && chips?.length>1) throw Error('跨芯片物理布线暂未支持，请选择数据包面板。');
+  return Minecraft.layout(circuit,state.signals,panel ? 'panel' : ripple ? byId('adderLayout').value : undefined,chips);
+}
+byId('adderLayout').onchange = () => showMinecraft(existingWorld);
 function showMinecraft(existing) {
   existingWorld = existing;
   byId('mcNew').setAttribute('aria-pressed', String(!existing));
   byId('mcExisting').setAttribute('aria-pressed', String(existing));
   byId('mcWorldInfo').hidden = existing;
   byId('mcPackInfo').hidden = !existing;
-  const physicalMode = true;
+  const physicalMode = mcMode.value==='physical';
+  byId('mcModeHint').textContent = physicalMode
+    ? '逻辑由红石方块运行。单颗进位加法器可选叠层或直排。'
+    : '由数据包每刻计算电路，拉杆和红石灯按行排列。青色为输入，金色为输出。尺寸按长 × 高 × 深显示。';
+  byId('mcInstallHint').textContent = physicalMode
+    ? '物理结构的预览命令仅显示提示。请在空地放置，撤销时回到放置点。'
+    : '预览持续 10 秒。保持站位再放置，靠近面板可撤销。运行期间请保留数据包。';
   byId('mcDownload').textContent = physicalMode ? (existing ? '下载物理结构安装包' : '下载物理红石存档') : (existing ? '下载数据包 ZIP' : '下载存档 ZIP');
   mcFeedback('');
   try {
-    const {namespace, radius, pins, steps} = Minecraft.layout(circuit, state.signals);
-    byId('mcSize').textContent = (radius * 2 + 1) + ' × 3 × 3 格';
+    const plan = exportPlan();
+    const {namespace, pins} = plan;
+    byId('mcSize').textContent = '尺寸待确认';
     byId('mcInputCount').textContent = circuit.inputs.length + ' 个拉杆 · 点击切换';
     byId('mcOutputCount').textContent = circuit.outputs.length + ' 盏红石灯';
-    byId('mcPins').replaceChildren(...pins.map(({id, label, value, type}, index) => {
+    renderPanelRows(plan);
+    byId('mcPins').hidden = !physicalMode;
+    document.querySelector('.mc-models').hidden = !physicalMode;
+    byId('mcPins').replaceChildren(...(physicalMode ? pins : []).map(({id, label, value, type}, index) => {
       const pin = document.createElement('div');
       pin.className = type === 'INPUT' ? 'mc-input' : 'mc-output';
       pin.dataset.value = value;
@@ -645,7 +1118,7 @@ function showMinecraft(existing) {
     byId('mcPlaceCode').textContent = prefix + 'place';
     byId('mcUndoCode').textContent = prefix + 'undo';
     byId('mcDownload').disabled = byId('mcCommands').hidden = byId('mcPreview').hidden = false;
-    renderPhysicalPreview({namespace, radius, pins, steps});
+    renderPhysicalPreview(plan);
   } catch (error) {
     if (byId('mcPhysicalPreview')) byId('mcPhysicalPreview').hidden = true;
     byId('mcDownload').disabled = byId('mcCommands').hidden = byId('mcPreview').hidden = true;
@@ -654,6 +1127,8 @@ function showMinecraft(existing) {
 }
 
 byId('mcBtn').onclick = () => {
+  mcMode.querySelector('[value=physical]').disabled = chips?.length>1;
+  mcMode.value = chips?.length>1 ? 'panel' : 'physical';
   showMinecraft(existingWorld);
   openDrawer('mcDrawer');
   byId('mcDrawer').scrollTop = 0;
@@ -700,18 +1175,21 @@ byId('mcDownload').onclick = async () => {
   const button = byId('mcDownload');
   button.disabled = true;
   try {
-    const plan = Minecraft.layout(circuit, state.signals);
-    const mode = 'physical';
+    const plan = exportPlan();
+    const mode = mcMode.value;
+    mcFeedback('正在生成 ZIP…');
     const files = Minecraft.pack(plan, !existingWorld, {mode});
+    files['redstone-project.rsl.json'] = projectJSON();
     if (existingWorld) {
-      download(plan.namespace + '.zip', MinecraftArchive.zip(files), 'application/zip');
+      download(plan.namespace + '.zip', await MinecraftArchive.compactZip(files), 'application/zip');
       mcFeedback(mode === 'physical' ? '已生成物理结构安装包。安装阶段只负责放置方块，运行依靠真实红石。' : '已生成数据包。请保留 ZIP 文件名，命令与文件名中的编号对应。');
     } else {
       const name = byId('mcName').value.trim();
       const folder = 'Redstone_Lab_' + Date.now().toString(36);
-      const bytes = await MinecraftArchive.world(files, {name, folder, spawnX: 0, spawnZ: 0});
+      const bytes = await MinecraftArchive.world(files, {name, folder, spawnX: 0, spawnZ: 0, compress:true});
       download(folder + '.zip', bytes, 'application/zip');
-      mcFeedback(mode === 'physical' ? '已生成包含真实红石方块的物理红石存档。请解压到 saves，避免合并同名文件夹。' : '已生成存档。请解压到 saves，避免合并同名文件夹。');
+      const size = (bytes.byteLength/1024).toFixed(1);
+      mcFeedback((mode==='physical' ? '物理红石' : '数据包面板')+'存档已生成 · '+size+' KiB。请解压到 saves，避免合并同名文件夹。');
     }
   } catch (error) {
     mcFeedback(error.message, true);
@@ -765,7 +1243,7 @@ hydrateMc();
 // Middle-button panning uses an unbounded viewport offset rather than scroll limits.
 let pan = null;
 canvasEl.addEventListener('pointerdown', e => {
-  if (e.button !== 1 || e.target.closest('.node')) return;
+  if (state.folded || e.button !== 1 || e.target.closest('.node')) return;
   pan = {pointerId:e.pointerId,x:e.clientX,y:e.clientY,vx:view.x,vy:view.y};
   canvasEl.setPointerCapture(e.pointerId);canvasEl.classList.add('panning');e.preventDefault();
 });

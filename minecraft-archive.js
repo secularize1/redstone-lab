@@ -11,16 +11,40 @@ const MinecraftArchive = (() => {
     return ~crc >>> 0;
   }
 
-  // ZIP STORE keeps binary data intact and works offline without a ZIP library.
-  function zip(files) {
-    const entries = Object.entries(files).map(([path, content]) => {
+  function zipEntries(files) {
+    return Object.entries(files).map(([path, content]) => {
       if (path.split('/').some(part => !part || /[\\:\x00-\x1f]|[. ]$/.test(part)))
         throw Error('无效的压缩包路径');
       const name = utf8.encode(path);
       const data = typeof content === 'string' ? utf8.encode(content) : content;
       if (!(data instanceof Uint8Array) || name.length > 65535) throw Error('无效的压缩包文件');
-      return {name, data};
+      return {name, data, method:0, originalSize:data.length, crc:crc32(data)};
     });
+  }
+
+  function zip(files) {
+    return writeZip(zipEntries(files));
+  }
+
+  // Compress one entry at a time to limit peak memory for large block manifests.
+  async function compactZip(files) {
+    const entries = zipEntries(files);
+    for (const entry of entries) {
+      if (entry.originalSize<256) continue;
+      let compressor;
+      try { compressor = new CompressionStream('deflate-raw'); }
+      catch { break; } // Older browsers can still use STORE.
+      const stream = new Blob([entry.data]).stream().pipeThrough(compressor);
+      const packed = new Uint8Array(await new Response(stream).arrayBuffer());
+      if (packed.length<entry.originalSize) {
+        entry.data = packed;
+        entry.method = 8;
+      }
+    }
+    return writeZip(entries);
+  }
+
+  function writeZip(entries) {
     const size = entries.reduce((n, e) => n + 76 + 2 * e.name.length + e.data.length, 22);
     if (size >= 0xffffffff || entries.length >= 65535) throw Error('压缩包过大');
     const bytes = new Uint8Array(size);
@@ -34,9 +58,9 @@ const MinecraftArchive = (() => {
       const {name, data} = entry;
       entry.offset = pos;
       int(0x04034b50);
-      short(20); short(0x800); short(0); // UTF-8, no compression
+      short(20); short(0x800); short(entry.method); // UTF-8, STORE or DEFLATE
       short(0); short(33); // 1980-01-01
-      int(crc32(data)); int(data.length); int(data.length);
+      int(entry.crc); int(data.length); int(entry.originalSize);
       short(name.length); short(0);
       put(name); put(data);
     }
@@ -57,10 +81,20 @@ const MinecraftArchive = (() => {
   // Read just the ZIP directory and requested assets from a local client JAR.
   // Never load Java classes or extract files to disk.
   async function openAssets(file) {
+    return zipReader(file,false);
+  }
+
+  async function readProject(file) {
+    const read = await zipReader(file,true);
+    const bytes = await read();
+    return JSON.parse(new TextDecoder().decode(bytes));
+  }
+
+  async function zipReader(file,project) {
     const limit = 1024 * 1024;
     const decode = new TextDecoder();
     function check(ok) {
-      if (!ok) throw Error('客户端 JAR 损坏或格式不支持，请选择 Minecraft Java 1.20.1 的游戏文件。');
+      if (!ok) throw Error(project ? '工程 ZIP 损坏或格式不支持。' : '客户端 JAR 损坏或格式不支持，请选择 Minecraft Java 1.20.1 的游戏文件。');
     }
     const view = async (start, size) => new DataView(await file.slice(start, start + size).arrayBuffer());
     const u16 = (v, i) => v.getUint16(i, true);
@@ -86,15 +120,18 @@ const MinecraftArchive = (() => {
       const next = pos + 46 + n + u16(dir, pos + 30) + u16(dir, pos + 32);
       check(next <= length);
       const path = n <= 256 ? nameAt(dir, pos + 46, n) : '';
-      if (/^assets\/minecraft\/(?:[\w-]+\/)*[\w-]+\.(json|png)$/.test(path)) {
+      const source = /^(?:[A-Za-z0-9_-]+\/datapacks\/redstone_lab\/)?redstone-project\.rsl\.json$/;
+      if (project ? source.test(path) : /^assets\/minecraft\/(?:[\w-]+\/)*[\w-]+\.(json|png)$/.test(path)) {
         check(!assets.has(path));
         assets.set(path, pos);
       }
       pos = next;
     }
     check(pos === length);
+    if (project && assets.size!==1) throw Error('请选择包含唯一工程文件的 Redstone Lab 存档或数据包 ZIP。');
     if (!assets.size) throw Error('未找到原版资源，请选择 Minecraft 客户端 JAR。');
     return async path => {
+      if (project) path = assets.keys().next().value;
       const p = assets.get(path);
       if (p === undefined) throw Error('客户端 JAR 缺少资源 ' + path);
       const method = u16(dir, p + 10);
@@ -126,7 +163,7 @@ const MinecraftArchive = (() => {
         }
       } catch {
         await reader.cancel().catch(() => {});
-        throw Error('客户端 JAR 资源解压失败。');
+        throw Error(project ? '工程 ZIP 解压失败。' : '客户端 JAR 资源解压失败。');
       }
       check(written === size && crc32(bytes) === u32(dir, p + 16));
       return bytes;
@@ -271,7 +308,9 @@ const MinecraftArchive = (() => {
     const terrain = y => y === -64 ? 'minecraft:bedrock' : y < 61 ? 'minecraft:stone' : y < 63 ? 'minecraft:dirt' : y === 63 ? 'minecraft:grass_block' : 'minecraft:air';
     const chunkNbt = chunk => {
       const sections = [];
-      for (let sy = -4; sy <= 4; sy++) {
+      let topSection = 4;
+      for (const b of chunk.placed.values()) topSection = Math.max(topSection, floor16(b.y));
+      for (let sy = -4; sy <= topSection; sy++) {
         // A palette entry is a complete block state, not merely a block ID.
         // Reusing one entry per ID loses repeater directions, dust shapes and
         // independent lever/lamp states inside the same chunk section.
@@ -346,7 +385,7 @@ const MinecraftArchive = (() => {
     };
   }
 
-  async function world(files, {folder, name, spawnX, spawnZ}) {
+  async function world(files, {folder, name, spawnX, spawnZ, compress=false}) {
     if (typeof folder !== 'string' || !/^[A-Za-z0-9_-]+$/.test(folder) ||
         /^(con|prn|aux|nul|com\d|lpt\d)$/i.test(folder))
       throw Error('无效的存档目录名');
@@ -376,10 +415,10 @@ const MinecraftArchive = (() => {
       for (const [path, content] of Object.entries(await physicalRegions(manifest, spawnX, spawnZ)))
         entries[folder + '/' + path] = content;
     }
-    return zip(entries);
+    return compress ? compactZip(entries) : zip(entries);
   }
 
-  return {zip, world, crc32, openAssets};
+  return {zip, compactZip, world, crc32, openAssets, readProject};
 })();
 
 if (typeof module !== 'undefined') module.exports = MinecraftArchive;

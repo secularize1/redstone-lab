@@ -5,24 +5,76 @@ const Minecraft = (() => {
   const pos = (x, y, z) => [x, y, z].map(n => '~' + (n || '')).join(' ');
   const json = JSON.stringify;
 
-  function layout(circuit, signals) {
+  // Keep the actual circuit IDs for score evaluation. Only panel coordinates
+  // change when a vector moves to its own row.
+  function panelRows(pins, chips) {
+    const groups = [];
+    if (chips) {
+      const byName = new Map(pins.map(p=>[p.label,p]));
+      chips.forEach(({width},i)=>{
+        const prefix = i ? 'U'+(i+1)+'_' : '';
+        const pin = name => byName.get(prefix+name);
+        const first = groups.length;
+        for (const bus of ['A','B','S']) {
+          const row = Array.from({length:width},(_,k)=>pin(bus+k)).filter(Boolean);
+          if (!row.length) continue;
+          if (bus==='S') row.push(pin('Cout'));
+          groups.push({title:'U'+(i+1)+' · '+bus,pins:row});
+        }
+        if (pin('Cin')) groups[first].pins.push(pin('Cin'));
+      });
+    } else {
+      for (const type of ['INPUT','OUTPUT']) {
+        const bank = pins.filter(p=>p.type===type);
+        for (let i=0;i<bank.length;i+=16)
+          groups.push({title:type==='INPUT'?'输入':'输出',pins:bank.slice(i,i+16)});
+      }
+    }
+    const placed = groups.flatMap(g=>g.pins);
+    if (placed.includes(undefined) || new Set(placed).size!==pins.length || placed.length!==pins.length)
+      throw Error('总线端口不完整，请检查芯片连接。');
+    // Fold long banks into parallel aisles to keep the whole build near spawn.
+    const stride = Math.max(...groups.map(g=>g.pins.length))*2+6;
+    const banks = Math.ceil(groups.length/10);
+    const rows = groups.map(({title,pins:row},i)=>{
+      const x = Math.round((Math.floor(i/10)-(banks-1)/2)*stride);
+      const z = (i%10)*6;
+      row.forEach((p,k)=>Object.assign(p,{x:x+2*k-row.length+1,z}));
+      return {title,x,z,radius:row.length};
+    });
+    return rows;
+  }
+
+  function layout(circuit, signals, adderLayout, chips) {
+    const compact = adderLayout === 'panel';
     const {inputs, outputs, issues, steps} = circuit;
     if (issues.length) throw Error('请先修复电路 · ' + issues[0]);
-    if (inputs.length + outputs.length > 64 || steps.length > 512)
+    if (compact && steps.length>512) throw Error("数据包面板最多支持 512 个模块。");
+    if (!compact && (inputs.length + outputs.length > 64 || steps.length > 512))
       throw Error('单个面板最多支持 64 个输入输出端和 512 个模块。请拆分电路后导出。');
     const values = circuit.evaluate(signals);
     const pins = [...inputs, ...outputs].map(({name, id, type}, i, all) => ({
       id, type, x: all.length - 1 - 2 * i, value: values[id],
       label: Array.from(String(name || id).replace(/[\u0000-\u001f\u007f§\u2028\u2029\ud800-\udfff]/gu, ' ')).slice(0, 10).join(''),
     }));
+    const rows = compact ? panelRows(pins,chips) : undefined;
     // Separate packs can coexist. No user-supplied names or IDs become command identifiers.
-    const key = new TextEncoder().encode(json([1, steps, pins]));
+    const key = new TextEncoder().encode(json([1, steps, pins, ...(adderLayout ? [adderLayout] : [])]));
     const namespace = 'rsl_' + archive.crc32(key).toString(16).padStart(8, '0');
-    const radius = pins.length;
-    return {namespace, radius, pins, steps};
+    const radius = rows ? Math.max(...rows.map(r=>Math.abs(r.x)+r.radius)) : pins.length;
+    const depth = rows ? Math.max(...rows.map(r=>r.z))+3 : 3;
+    return {namespace, radius, pins, steps, ...(rows ? {rows,depth} : {}), ...(adderLayout ? {adderLayout} : {})};
   }
 
-  function panel({pins, radius}) {
+  function panel({pins, radius, rows}) {
+    if (rows) return rows.flatMap(row=>{
+      const local = pins.filter(p=>p.z===row.z && Math.abs(p.x-row.x)<=row.radius)
+        .map(p=>({...p,x:p.x-row.x}));
+      return panel({pins:local,radius:row.radius}).map(b=>{
+        const x = b.x+row.x, z = b.z+row.z;
+        return {...b,x,z,at:pos(x,b.y,z)};
+      });
+    });
     const blocks = [];
     function add(x, y, z, block, check = block, properties, label) {
       blocks.push({
@@ -86,12 +138,13 @@ const Minecraft = (() => {
       const [a, b] = sources.map(s => scores.get(s));
       const test = condition => 'execute store success score ' + out + ' ' + condition;
       if (type === 'INPUT') {
-        const at = pos(terminals.get(id).x, 1, -1);
+        const {x,z=0} = terminals.get(id);
+        const at = pos(x,1,z-1);
         lines.push(test('if block ' + at + ' minecraft:lever[powered=true]'));
       } else if (type === 'OUTPUT') {
-        const x = terminals.get(id).x;
-        const at = pos(x, 1, 1);
-        const lamp = ' if block ' + pos(x, 1, 0) + ' minecraft:redstone_lamp';
+        const {x,z=0} = terminals.get(id);
+        const at = pos(x,1,z+1);
+        const lamp = ' if block ' + pos(x, 1, z) + ' minecraft:redstone_lamp';
         // Only toggle an existing driver if the lamp is still there.
         for (const value of [0, 1]) {
           const off = 'minecraft:black_stained_glass', on = 'minecraft:redstone_block';
@@ -100,8 +153,8 @@ const Minecraft = (() => {
         }
       } else if (type === 'NOT') {
         lines.push(test('if score ' + a + ' matches 0'));
-      } else if (type === 'XOR') {
-        lines.push(test('unless score ' + a + ' = ' + b));
+      } else if (type === 'XOR' || type === 'XNOR') {
+        lines.push(test((type==='XOR' ? 'unless' : 'if')+' score ' + a + ' = ' + b));
       } else {
         const op = {AND: '*=', NAND: '*=', OR: '>', NOR: '>'}[type];
         if (!op) throw Error('暂不支持的逻辑门');
@@ -123,7 +176,7 @@ const Minecraft = (() => {
     physical.validateElectricalContinuity(blocks);
     const files = {
       'pack.mcmeta': json({pack: {pack_format: 15, description: 'Redstone Lab · physical redstone · ' + ns}}),
-      'redstone-physical-manifest.json': json({format: 'redstone-lab.physical.v1', namespace: ns, mode: compiled.mode, blocks, chain: compiled.chain, ...(compiled.outputs ? {outputs: compiled.outputs.map(o => ({...o, y:o.y+1}))} : {})}),
+      'redstone-physical-manifest.json': json({format: 'redstone-lab.physical.v1', namespace: ns, mode: compiled.mode, blocks, chain: compiled.chain, ...(compiled.floors ? {floors:compiled.floors} : {}), ...(compiled.outputs ? {outputs: compiled.outputs.map(o => ({...o, y:o.y+1}))} : {})}),
       ...(newWorld ? {'data/minecraft/tags/functions/tick.json': json({values: [ns + ':tick']})} : {}),
     };
     const call = name => 'function ' + ns + ':' + name;
@@ -217,12 +270,15 @@ const Minecraft = (() => {
       'kill @e[type=minecraft:' + type + ',tag=' + tag + ']');
     const count = '#count ' + ns;
     const tell = (text, color = 'gold') => 'tellraw @s ' + json({text, color});
-    const columns = Array.from({length: radius * 2 + 1}, (_, i) => i - radius);
+    const rows = plan.rows || [{x:0,z:0,radius}];
+    const columns = rows.flatMap(row=>Array.from({length:row.radius*2+1},(_,i)=>({
+      x:row.x+i-row.radius,z:row.z
+    })));
     const blocks = panel(plan);
     const clear = 'score ' + count + ' matches ' + columns.length;
     const nearby = '@e[' + marker + ',distance=..96,limit=1]';
-    const loaded = columns.filter((_, i) => i % 16 === 0 || i === columns.length - 1)
-      .flatMap(x => [-1, 1].map(z => 'if loaded ' + pos(x, 0, z))).join(' ');
+    const loaded = columns.filter(({z},i)=>i%16===0 || columns[i-1]?.z!==z || columns[i+1]?.z!==z)
+      .flatMap(({x,z})=>[z-1,z+1].map(d=>'if loaded '+pos(x,0,d))).join(' ');
     const here = 'if entity @s[type=minecraft:player] if dimension minecraft:overworld align xyz positioned ~0.5 ~ ~4.5';
     const tick = [];
     if (newWorld) {
@@ -252,7 +308,7 @@ const Minecraft = (() => {
     write('update', [
       ...guard,
       'execute unless ' + active + ' run return 0',
-      ...logic(plan),
+      ...logic(physical.expandCompositeModules(plan) || plan),
     ]);
 
     for (const [command, action] of [['preview', 'outline'], ['place', 'build']]) {
@@ -273,14 +329,14 @@ const Minecraft = (() => {
       'execute unless data ' + storage + '{created:1b} run return 0',
       'data remove ' + storage + 'created',
       'scoreboard players set ' + count + ' 0',
-      ...columns.map(x => {
+      ...columns.map(({x,z:base}) => {
         const air = [];
         for (let y = 0; y < 3; y++) for (let z = -1; z <= 1; z++)
-          air.push('if block ' + pos(x, y, z) + ' minecraft:air');
+          air.push('if block ' + pos(x, y, base+z) + ' minecraft:air');
         return 'execute ' + air.join(' ') + ' run scoreboard players add ' + count + ' 1';
       }),
-      'execute align xyz positioned ' + pos(-radius, 0, -1) + ' if entity @a[dx=' + radius * 2 +
-        ',dy=2,dz=2] run scoreboard players set ' + count + ' 0',
+      ...rows.map(row=>'execute align xyz positioned ' + pos(row.x-row.radius,0,row.z-1) + ' if entity @a[dx=' + row.radius * 2 +
+        ',dy=2,dz=2] run scoreboard players set ' + count + ' 0'),
       // Reading a removed objective aborts just that command, even for "unless".
       // Keep the result outside the scoreboard until the function has returned.
       'execute store success ' + storage + 'clear byte 1 if ' + clear,
