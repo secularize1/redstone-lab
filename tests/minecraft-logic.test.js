@@ -203,8 +203,8 @@ test('export rejects missing wires, cycles and circuits beyond either size limit
   assert.equal(plan.steps.length, 512);
   assert.throws(() => layout(compileCircuit([...nodes, node('extra', 'NOT')],
     [...wires, wire('A', 'extra')])), /512/);
-  const many = Array.from({length: 32}, (_, i) => node('in' + i, 'INPUT'));
-  assert.throws(() => layout(compileCircuit([...many, io[1]], [wire('in0', 'Y')])), /32/);
+  const many = Array.from({length: 64}, (_, i) => node('in' + i, 'INPUT'));
+  assert.throws(() => layout(compileCircuit([...many, io[1]], [wire('in0', 'Y')])), /64/);
 });
 
 test('physical export contains real redstone blocks and no scoreboard simulator', () => {
