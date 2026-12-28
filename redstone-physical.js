@@ -347,7 +347,7 @@ const PhysicalRedstone = (() => {
     const outputs = steps.filter(s => s.type === 'OUTPUT');
     const bitNumbers = [...byName.keys()].flatMap(name => { const match = /^A(\d+)$/.exec(name); return match ? [Number(match[1])] : []; });
     const width = bitNumbers.length ? Math.max(...bitNumbers) + 1 : 0;
-    if (width < 1 || width > 8 || inputs.length !== 1 + width * 2 || outputs.length !== 1 + width || !byName.has('Cin')) return null;
+    if (width < 1 || width > 16 || inputs.length !== 1 + width * 2 || outputs.length !== 1 + width || !byName.has('Cin')) return null;
     for (let i = 0; i < width; i++) {
       if (!['A' + i, 'B' + i, 'XOR' + i, 'SUM' + i, 'AND' + i + 'a', 'AND' + i + 'b', 'OR' + i, 'S' + i].every(id => byName.has(id))) return null;
     }
