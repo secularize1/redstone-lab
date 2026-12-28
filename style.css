@@ -277,3 +277,38 @@ body{background:#0b0e0f;color:var(--text);background-image:linear-gradient(#ffff
 .mc-mode-select{display:grid;gap:6px;margin-top:12px;color:#9aabc2;font-size:12px;letter-spacing:.08em;text-transform:uppercase}.mc-mode-select select{font:inherit;color:#e7edf7;background:#0c1420;border:1px solid #31445d;padding:10px 12px;text-transform:none;letter-spacing:0}
 .mc-physical-preview{margin-top:14px;border:1px solid #263a52;background:#08111d;min-height:180px;overflow:auto;padding:12px}.mc-physical-preview .preview-head{display:flex;justify-content:space-between;gap:12px;color:#b9c9dc;font-size:12px;margin-bottom:10px}.voxel-stage{position:relative;min-width:420px;height:190px;background:linear-gradient(#0e1b2b,#09121e);border:1px solid #1e3046;overflow:hidden}.voxel{position:absolute;width:18px;height:18px;box-sizing:border-box;border:1px solid rgba(255,255,255,.25);box-shadow:0 3px 7px #0008;transform:skewY(-18deg);border-radius:2px}.voxel::after{content:"";position:absolute;left:3px;right:3px;bottom:-5px;height:5px;background:#0005;transform:skewX(35deg);opacity:.7}.voxel.smooth_stone{background:#8994a2}.voxel.redstone_wire{background:#b32736;box-shadow:0 0 8px #e44a51aa}.voxel.redstone_torch{background:#e35a33;box-shadow:0 0 10px #f06b40cc}.voxel.redstone_lamp{background:#d79a32;box-shadow:0 0 12px #f7c95dcc}.voxel.lever{background:#6e7782}.preview-note{color:#8296ad;font-size:11px;line-height:1.5;margin-top:8px}
 
+
+/* Visual hierarchy for the logic-to-Minecraft workflow */
+.actions { align-items: stretch; gap: 9px; }
+.action-group { display: flex; align-items: center; gap: 5px; padding: 4px; border: 1px solid #1b3046; border-radius: 9px; background: #0b1421cc; box-shadow: inset 0 1px #ffffff08; }
+.group-label { writing-mode: vertical-rl; transform: rotate(180deg); color: #55718e; font-size: 8px; letter-spacing: .12em; font-weight: 800; padding: 0 2px; }
+.build-group { border-color: #29516b; background: linear-gradient(135deg,#102535,#0d1926); }
+.mc-action { border-color: #3c9a8d !important; color: #a7f5e7 !important; background: #123a3a !important; }
+.mc-action:hover { background: #19514d !important; box-shadow: 0 0 18px #44d7c333; }
+.feature-strip { display: flex; align-items: stretch; gap: 10px; margin: 0 0 15px; min-height: 78px; }
+.feature-card { position: relative; flex: 1; display: flex; align-items: center; gap: 12px; min-width: 0; padding: 13px 15px 13px 13px; border: 1px solid #223b55; border-radius: 11px; background: linear-gradient(135deg,#101d2d,#0c1521); overflow: hidden; box-shadow: 0 10px 28px #0002; }
+.feature-card::after { content: ""; position: absolute; width: 72px; height: 72px; right: -17px; top: -24px; border-radius: 50%; background: currentColor; opacity: .06; }
+.feature-number { align-self: flex-start; color: #6686a6; font: 700 9px ui-monospace,monospace; letter-spacing: .12em; }
+.feature-icon { display: grid; place-items: center; flex: none; width: 35px; height: 35px; border: 1px solid currentColor; border-radius: 9px; font-size: 18px; box-shadow: 0 0 18px currentColor; }
+.feature-card b,.feature-card small { display: block; }
+.feature-card b { color: #e4f1ff; font-size: 12px; margin-bottom: 4px; }
+.feature-card small { color: #7590aa; font-size: 10px; line-height: 1.35; }
+.logic-feature { color: #77b9ff; }
+.compile-feature { color: #bd8cff; }
+.world-feature { color: #5fe0c5; }
+.feature-connector { position: relative; flex: none; width: 25px; align-self: center; border-top: 1px solid #3d5870; }
+.feature-connector::after { content: ""; position: absolute; right: 0; top: -4px; width: 7px; height: 7px; border-top: 1px solid #6a8eac; border-right: 1px solid #6a8eac; transform: rotate(45deg); }
+.redstone-showcase { border: 1px solid #24485b; border-radius: 10px; padding: 13px 12px 12px; background: linear-gradient(145deg,#102a31,#0c1925); box-shadow: inset 0 1px #ffffff0a, 0 12px 28px #0002; }
+.showcase-kicker { color: #5de0c6; font: 800 9px ui-monospace,monospace; letter-spacing: .16em; margin-bottom: 12px; }
+.redstone-showcase strong,.redstone-showcase small { display: block; }
+.redstone-showcase strong { font-size: 12px; color: #dffbf5; margin-top: 12px; }
+.redstone-showcase small { color: #719b9c; font-size: 10px; line-height: 1.5; margin-top: 4px; }
+.mini-circuit { display: flex; align-items: center; gap: 5px; }
+.mini-node { position: relative; display: block; width: 19px; height: 19px; border-radius: 5px; transform: rotate(45deg); box-shadow: 0 0 13px currentColor; }
+.mini-node::after { content: ""; position: absolute; inset: 5px; border-radius: 50%; background: #08121b; }
+.mini-node.input { color: #5ca8ff; background: #245c98; }
+.mini-node.gate { color: #bd8cff; background: #6c42a5; }
+.mini-node.lamp { color: #f6c85f; background: #d8912c; }
+.mini-line { height: 2px; flex: 1; min-width: 18px; background: linear-gradient(90deg,#5ca8ff,#bd8cff); box-shadow: 0 0 8px #8ac7ff88; }
+@media(max-width:1200px) { .feature-strip { overflow-x: auto; } .feature-card { min-width: 205px; } .feature-connector { width: 14px; } .action-group { flex-wrap: wrap; } }
+@media(max-width:700px) { .feature-strip { margin-inline: -2px; } .feature-card { min-width: 190px; } .feature-connector { display: none; } .group-label { display: none; } .actions { width: 100%; } .action-group { flex: 1; } .action-group button,.file-btn { flex: 1; text-align: center; } }
