@@ -304,6 +304,26 @@ test('physical compiler scales the ripple-adder layout to eight bits', () => {
   assert.equal(PhysicalRedstone.validateStructure(result.blocks), true);
 });
 
+test('physical compiler scales the ripple-adder layout to sixteen bits', () => {
+  const nodes = [node('Cin', 'INPUT')], wires = [];
+  const add = (id, type) => nodes.push(node(id, type));
+  const connect = (a, b, pin = 'A') => wires.push(wire(a, b, pin));
+  for (let i = 0; i < 16; i++) {
+    add('A' + i, 'INPUT'); add('B' + i, 'INPUT'); add('XOR' + i, 'XOR'); add('SUM' + i, 'XOR');
+    add('AND' + i + 'a', 'AND'); add('AND' + i + 'b', 'AND'); add('OR' + i, 'OR'); add('S' + i, 'OUTPUT');
+    connect('A' + i, 'XOR' + i); connect('B' + i, 'XOR' + i, 'B');
+    connect('A' + i, 'AND' + i + 'a'); connect('B' + i, 'AND' + i + 'a', 'B');
+    connect('XOR' + i, 'SUM' + i); connect('XOR' + i, 'AND' + i + 'b');
+    connect(i ? 'OR' + (i - 1) : 'Cin', 'SUM' + i, 'B'); connect(i ? 'OR' + (i - 1) : 'Cin', 'AND' + i + 'b', 'B');
+    connect('AND' + i + 'a', 'OR' + i); connect('AND' + i + 'b', 'OR' + i, 'B'); connect('SUM' + i, 'S' + i);
+  }
+  add('Cout', 'OUTPUT'); connect('OR15', 'Cout');
+  const result = PhysicalRedstone.compile(layout(compileCircuit(nodes, wires)));
+  assert.equal(result.mode, 'physical-ripple-adder-v1');
+  assert.equal(result.blocks.filter(b => b.id === 'minecraft:redstone_lamp').length, 17);
+  assert.equal(PhysicalRedstone.validateElectricalContinuity(result.blocks), true);
+});
+
 test('physical output banks share one real input lever across outputs', () => {
   const nodes = [node('A', 'INPUT'), node('B', 'INPUT'), node('C', 'INPUT'), node('G1', 'AND'), node('G2', 'OR'), node('Y1', 'OUTPUT'), node('Y2', 'OUTPUT')];
   const wires = [wire('A', 'G1'), wire('B', 'G1', 'B'), wire('A', 'G2'), wire('C', 'G2', 'B'), wire('G1', 'Y1'), wire('G2', 'Y2')];
