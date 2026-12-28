@@ -670,7 +670,7 @@ const PhysicalRedstone = (() => {
     const outputs = steps.filter(s => s.type === 'OUTPUT');
     if (outputs.length < 2) return null;
     const roots = outputs.map(o => byId.get(o.sources?.[0])).filter(Boolean);
-    if (roots.length !== outputs.length || new Set(roots).size !== roots.length) return null;
+    if (roots.length !== outputs.length) return null;
     const usedBy = new Map();
     const collect = (step, set = new Set()) => {
       if (!step || set.has(step)) return set;
@@ -683,7 +683,9 @@ const PhysicalRedstone = (() => {
     const union = new Set(), inputRefs = new Map();
     for (const tree of trees) {
       for (const step of tree) {
-        if (union.has(step) && step.type !== 'INPUT') return null;
+        // Shared gates are deliberately expanded into separate physical banks.
+        // This keeps every output independently inspectable while preserving the
+        // same Boolean result and avoids crossing redstone buses.
         union.add(step);
         if (step.type === 'INPUT') inputRefs.set(step, (inputRefs.get(step) || 0) + 1);
       }
