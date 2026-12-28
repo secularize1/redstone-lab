@@ -30,6 +30,15 @@ test('MUX2 selects A when S is zero and B when S is one', () => {
   assert.equal(circuit.evaluate({A: 1, B: 0, S: 1}).Y, 0);
 });
 
+test('DECODER2 exposes the selected one-hot output port', () => {
+  const nodes = [node('A', 'INPUT'), node('B', 'INPUT'), node('D', 'DECODER2'), node('Y0', 'OUTPUT'), node('Y1', 'OUTPUT'), node('Y2', 'OUTPUT'), node('Y3', 'OUTPUT')];
+  const wires = [wire('A', 'D'), wire('B', 'D', 'B')];
+  for (let i = 0; i < 4; i++) wires.push({from: {id: 'D', kind: 'out', name: 'Y' + i}, to: {id: 'Y' + i, kind: 'in', name: 'A'}});
+  const circuit = compileCircuit(nodes, wires);
+  assert.deepEqual(circuit.issues, []);
+  assert.deepEqual([0, 1, 2, 3].map(i => circuit.evaluate({A: 1, B: 0})['Y' + i]), [0, 0, 1, 0]);
+});
+
 test('four-bit ripple-carry adder covers all 512 input combinations', () => {
   const {nodes, wires} = adder();
   const circuit = compileCircuit(nodes, wires);
