@@ -111,6 +111,16 @@ test('post-inverter output lamp preserves the evaluated initial signal', () => {
   assert.equal(lamp.properties.lit, 'true');
 });
 
+test('physical module catalog dispatches reusable adder modules', () => {
+  assert.deepEqual(Object.keys(PhysicalRedstone.moduleCatalog), ['HALF_ADDER', 'FULL_ADDER', 'RIPPLE_ADDER']);
+  const circuit = compileCircuit([node('A', 'INPUT'), node('B', 'INPUT'), node('X', 'XOR'), node('C', 'AND'), node('S', 'OUTPUT'), node('K', 'OUTPUT')],
+    [wire('A', 'X'), wire('B', 'X', 'B'), wire('A', 'C'), wire('B', 'C', 'B'), wire('X', 'S'), wire('C', 'K')]);
+  const result = PhysicalRedstone.compileModule('HALF_ADDER', layout(circuit, {A: 1, B: 0}));
+  assert.equal(result.mode, 'physical-half-adder-v1');
+  assert.equal(PhysicalRedstone.validateElectricalContinuity(result.blocks), true);
+  assert.throws(() => PhysicalRedstone.compileModule('UNKNOWN', layout(circuit)), /未知物理模块/);
+});
+
 test('physical compiler emits a shared-input half-adder layout', () => {
   const circuit = compileCircuit([
     node('A', 'INPUT'), node('B', 'INPUT'), node('S', 'XOR'), node('C', 'AND'),
