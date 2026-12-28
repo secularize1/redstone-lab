@@ -1,14 +1,15 @@
-<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Redstone Lab · Logic Workbench</title><link rel="stylesheet" href="style.css?v=world36"></head><body>
+<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Redstone Lab · Logic Workbench</title><link rel="stylesheet" href="style.css?v=world37"></head><body>
 <div class="app">
   <aside class="sidebar">
     <div class="brand"><span class="brand-mark">⌁</span><div><b>REDSTONE LAB</b><small>logic workbench</small></div></div>
     <div class="side-label">构建组件</div><div id="palette" class="palette"></div>
     <div class="side-label section-gap">快速开始</div>
     <button class="preset" data-preset="half"><span>½</span> 半加器</button><button class="preset" data-preset="full"><span>Σ</span> 全加器</button><button class="preset" data-preset="ripple"><span>4</span> 4 位加法器</button><button class="preset" data-preset="ripple8"><span>8</span> 8 位加法器</button>
-    <div class="side-spacer"></div><div class="bridge-hint"><i></i><div><strong>实验模式</strong><small>浏览器本地运行 · 可导出到 Minecraft</small></div></div>
+    <div class="redstone-showcase"><div class="showcase-kicker">PHYSICAL BUILD</div><div class="mini-circuit"><span class="mini-node input"></span><span class="mini-line"></span><span class="mini-node gate"></span><span class="mini-line"></span><span class="mini-node lamp"></span></div><strong>真实红石结构</strong><small>自动布局 · 自动中继 · 直接写入存档</small></div><div class="side-spacer"></div><div class="bridge-hint"><i></i><div><strong>实验模式</strong><small>浏览器本地运行 · 可导出到 Minecraft</small></div></div>
   </aside>
   <main class="main">
-    <header class="topbar"><div><div class="eyebrow">INTERACTIVE DIGITAL LOGIC</div><h1>逻辑电路工作台</h1><p class="subtitle">把布尔表达式变成可以观察、验证和搬进 Minecraft 的电路。</p></div><div class="actions"><span id="statusPill" class="status-pill"><i></i> 本地工作区</span><button id="apiBtn" class="ghost">API 设置</button><button id="aiBtn" class="ghost">AI 助手</button><button id="mcBtn" class="ghost">导出到 Minecraft</button><button id="newBtn" class="ghost">新建</button><button id="saveBtn" class="ghost">保存工程</button><label class="ghost file-btn">加载工程<input id="loadBtn" type="file" accept=".json,.rsl.json"></label><button id="verifyBtn" class="primary">验证电路</button></div></header>
+    <header class="topbar"><div><div class="eyebrow">INTERACTIVE DIGITAL LOGIC</div><h1>逻辑电路工作台</h1><p class="subtitle">把布尔表达式变成可以观察、验证和搬进 Minecraft 的电路。</p></div><div class="actions"><div class="action-group"><span class="group-label">工作区</span><button id="newBtn" class="ghost">新建</button><button id="saveBtn" class="ghost">保存工程</button><label class="ghost file-btn">加载工程<input id="loadBtn" type="file" accept=".json,.rsl.json"></label></div><div class="action-group"><span class="group-label">智能工具</span><button id="apiBtn" class="ghost">API 设置</button><button id="aiBtn" class="ghost">AI 助手</button></div><div class="action-group build-group"><span id="statusPill" class="status-pill"><i></i> 本地工作区</span><button id="verifyBtn" class="primary">验证电路</button><button id="mcBtn" class="mc-action">导出到 Minecraft</button></div></div></header>
+<section class="feature-strip" aria-label="Redstone Lab 工作流程"><div class="feature-card logic-feature"><span class="feature-number">01</span><span class="feature-icon">⌘</span><div><b>搭建逻辑</b><small>拖拽模块，连接信号</small></div></div><span class="feature-connector"></span><div class="feature-card compile-feature"><span class="feature-number">02</span><span class="feature-icon">⟐</span><div><b>编译红石</b><small>门、总线和中继器自动布局</small></div></div><span class="feature-connector"></span><div class="feature-card world-feature"><span class="feature-number">03</span><span class="feature-icon">▣</span><div><b>进入存档</b><small>直接写入真实 Minecraft 区块</small></div></div></section>
     <section class="workspace">
       <div class="canvas-panel">
         <div class="canvas-head">
@@ -107,9 +108,9 @@
     <div id="mcStatus" class="drawer-status" role="status"></div>
   </details>
 </aside>
-<script src="simulation.js?v=world36"></script>
-<script src="minecraft-archive.js?v=world36"></script>
-<script src="redstone-physical.js?v=world36"></script>
-<script src="minecraft-models.js?v=world36"></script>
-<script src="minecraft.js?v=world36"></script>
-<script src="app.js?v=world36"></script></body></html>
+<script src="simulation.js?v=world37"></script>
+<script src="minecraft-archive.js?v=world37"></script>
+<script src="redstone-physical.js?v=world37"></script>
+<script src="minecraft-models.js?v=world37"></script>
+<script src="minecraft.js?v=world37"></script>
+<script src="app.js?v=world37"></script></body></html>
