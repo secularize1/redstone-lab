@@ -27,8 +27,7 @@ function unzip(bytes) {
   return files;
 }
 
-function readLevel(dat) {
-  const buf = gunzipSync(dat);
+function readRoot(buf) {
   let pos = 0;
   function read(type) {
     switch (type) {
@@ -36,6 +35,8 @@ function readLevel(dat) {
       case 3: return buf.readInt32BE((pos += 4) - 4);
       case 4: return buf.readBigInt64BE((pos += 8) - 8);
       case 5: return buf.readFloatBE((pos += 4) - 4);
+      case 7: { const size = read(3); const data = buf.subarray(pos,pos+size); pos+=size; return data; }
+      case 12: return Array.from({length: read(3)},()=>read(4));
       case 8: {
         const size = buf.readUInt16BE(pos);
         pos += 2;
@@ -59,8 +60,9 @@ function readLevel(dat) {
   assert.equal(read(8), '');
   const root = read(10);
   assert.equal(pos, buf.length);
-  return root.Data;
+  return root;
 }
+function readLevel(dat) { return readRoot(gunzipSync(dat)).Data; }
 
 const pack = {
   'pack.mcmeta': JSON.stringify({pack: {pack_format: 15, description: '红石实验室'}}),
@@ -182,4 +184,28 @@ test('physical region chunks contain a valid NBT root and chunk coordinates', as
   assert.equal(chunk.subarray(6, 17).toString(), 'DataVersion');
   assert.ok(chunk.includes(Buffer.from('SkyLight')));
   assert.ok(chunk.includes(Buffer.from('BlockLight')));
+});
+
+test('physical region preserves per-block states and Java padded palettes', async () => {
+  const blocks = [
+    {x:0,y:1,z:0,id:'minecraft:lever',properties:{facing:'north',powered:'false',face:'wall'}},
+    {x:1,y:1,z:0,id:'minecraft:lever',properties:{facing:'south',powered:'true',face:'wall'}},
+    {x:2,y:1,z:0,id:'minecraft:repeater',properties:{facing:'north',powered:'true',locked:'false',delay:'1'}},
+    {x:3,y:1,z:0,id:'minecraft:repeater',properties:{facing:'west',powered:'false',locked:'false',delay:'1'}},
+    ...Array.from({length:16},(_,power)=>({x:power,y:2,z:1,id:'minecraft:redstone_wire',
+      properties:{north:'none',east:'side',south:power%2?'up':'none',west:'side',power:String(power)}})),
+  ];
+  const files = unzip(await world({'redstone-physical-manifest.json': JSON.stringify({blocks})},
+    {folder:'states',name:'States',spawnX:0,spawnZ:0}));
+  const region=files['states/region/r.0.0.mca'], sector=region.readUIntBE(0,3)*4096, length=region.readUInt32BE(sector);
+  const chunk=readRoot(inflateSync(region.subarray(sector+5,sector+4+length)));
+  const {palette,data}=chunk.sections.find(s=>s.Y===4).block_states;
+  assert.ok(palette.length>16);
+  const bits=Math.max(4,Math.ceil(Math.log2(palette.length))), perWord=Math.floor(64/bits);
+  assert.equal(data.length,Math.ceil(4096/perWord));
+  for(const b of blocks){
+    const index=((b.y&15)<<8)|((b.z+4)<<4)|b.x;
+    const id=Number((data[Math.floor(index/perWord)]>>BigInt(index%perWord*bits))&((1n<<BigInt(bits))-1n));
+    assert.deepEqual(palette[id],{Name:b.id,Properties:b.properties});
+  }
 });

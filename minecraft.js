@@ -123,7 +123,7 @@ const Minecraft = (() => {
     physical.validateElectricalContinuity(blocks);
     const files = {
       'pack.mcmeta': json({pack: {pack_format: 15, description: 'Redstone Lab · physical redstone · ' + ns}}),
-      'redstone-physical-manifest.json': json({format: 'redstone-lab.physical.v1', namespace: ns, mode: compiled.mode, blocks, chain: compiled.chain}),
+      'redstone-physical-manifest.json': json({format: 'redstone-lab.physical.v1', namespace: ns, mode: compiled.mode, blocks, chain: compiled.chain, ...(compiled.outputs ? {outputs: compiled.outputs.map(o => ({...o, y:o.y+1}))} : {})}),
       ...(newWorld ? {'data/minecraft/tags/functions/tick.json': json({values: [ns + ':tick']})} : {}),
     };
     const call = name => 'function ' + ns + ':' + name;
@@ -159,7 +159,8 @@ const Minecraft = (() => {
       // them active when the player arrives so the installer does not reject
       // the prebuilt structure as a collision. The fallback build path remains
       // available if the region was removed or a user uses the pack elsewhere.
-      tick.push('execute if data storage ' + ns + ':state started unless data storage ' + ns + ':state active in minecraft:overworld positioned 0.5 64 4.5 if block ~ ~1 ~ minecraft:smooth_stone run data modify storage ' + ns + ':state active set value 1b');
+      const anchor = blocks.find(b => b.x === 0 && b.y === 1 && b.z === 0);
+      if (anchor) tick.push('execute if data storage ' + ns + ':state started unless data storage ' + ns + ':state active in minecraft:overworld positioned 0.5 64 4.5 if block ~ ~1 ~ ' + anchor.id + ' run data modify storage ' + ns + ':state active set value 1b');
       tick.push('execute if data storage ' + ns + ':state started unless data storage ' + ns + ':state active in minecraft:overworld positioned 0.5 64 4.5 if entity @a[distance=..96] run ' + call('build'));
       write('init', [call('build')]);
     }

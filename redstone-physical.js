@@ -25,6 +25,10 @@ const PhysicalRedstone = (() => {
         throw Error('红石线缺少支撑方块：' + key(b));
       if (b.id === 'minecraft:redstone_lamp' && !has(b.x, b.y - 1, b.z))
         throw Error('红石灯缺少支撑方块：' + key(b));
+      if (b.id === 'minecraft:redstone_wall_torch') {
+        const d = {north:[0,1],south:[0,-1],east:[-1,0],west:[1,0]}[b.properties?.facing];
+        if (!d || !has(b.x+d[0],b.y,b.z+d[1])) throw Error('红石墙火把缺少附着方块：' + key(b));
+      }
       if (b.id === 'minecraft:redstone_torch') {
         const supported = b.y > 0 ? has(b.x, b.y - 1, b.z) : has(b.x - 1, b.y, b.z) || has(b.x + 1, b.y, b.z);
         if (!supported) throw Error('红石火把缺少支撑方块：' + key(b));
@@ -724,13 +728,16 @@ const PhysicalRedstone = (() => {
     const map = new Map(blocks.map(b => [`${b.x},${b.y},${b.z}`, b]));
     const connects = b => {
       const neighbor = (dx, dz) => map.get(`${b.x + dx},${b.y},${b.z + dz}`);
-      const canConnect = item => item && ['minecraft:redstone_wire', 'minecraft:repeater', 'minecraft:comparator'].includes(item.id);
-      return {
-        north: canConnect(neighbor(0, -1)) ? 'side' : 'none',
-        east: canConnect(neighbor(1, 0)) ? 'side' : 'none',
-        south: canConnect(neighbor(0, 1)) ? 'side' : 'none',
-        west: canConnect(neighbor(-1, 0)) ? 'side' : 'none',
+      const canConnect = item => item && ['minecraft:redstone_wire', 'minecraft:repeater', 'minecraft:comparator', 'minecraft:redstone_wall_torch', 'minecraft:redstone_torch'].includes(item.id);
+      const dir = (dx,dz) => {
+        if (canConnect(neighbor(dx,dz))) return 'side';
+        if (map.has(`${b.x+dx},${b.y},${b.z+dz}`) &&
+            map.get(`${b.x+dx},${b.y+1},${b.z+dz}`)?.id === 'minecraft:redstone_wire' &&
+            !map.has(`${b.x},${b.y+1},${b.z}`)) return 'up';
+        if (!neighbor(dx,dz) && map.get(`${b.x+dx},${b.y-1},${b.z+dz}`)?.id === 'minecraft:redstone_wire') return 'side';
+        return 'none';
       };
+      return {north:dir(0,-1),east:dir(1,0),south:dir(0,1),west:dir(-1,0)};
     };
     return blocks.map(b => b.id === 'minecraft:redstone_wire'
       ? {...b, properties: {...connects(b), power: String(b.properties?.power ?? 0)}} : b);
@@ -739,10 +746,10 @@ const PhysicalRedstone = (() => {
   function validateElectricalContinuity(blocks) {
     const map = new Map(blocks.map(b => [`${b.x},${b.y},${b.z}`, b]));
     const get = (x, y, z) => map.get(`${x},${y},${z}`);
-    const conductive = item => item && ['minecraft:redstone_wire', 'minecraft:repeater', 'minecraft:comparator', 'minecraft:redstone_torch', 'minecraft:redstone_lamp', 'minecraft:lever'].includes(item.id);
+    const conductive = item => item && ['minecraft:redstone_wire', 'minecraft:repeater', 'minecraft:comparator', 'minecraft:redstone_torch', 'minecraft:redstone_wall_torch', 'minecraft:redstone_lamp', 'minecraft:lever'].includes(item.id);
     for (const b of blocks) {
       if (b.id === 'minecraft:redstone_wire') {
-        const neighbors = [[1, 0, 0], [-1, 0, 0], [0, 0, 1], [0, 0, -1], [0, 1, 0], [0, -1, 0]];
+        const neighbors = [[1,0,0],[-1,0,0],[0,0,1],[0,0,-1],[0,1,0],[0,-1,0], ...[1,-1].flatMap(dy=>[[1,dy,0],[-1,dy,0],[0,dy,1],[0,dy,-1]])];
         if (!neighbors.some(([dx, dy, dz]) => conductive(get(b.x + dx, b.y + dy, b.z + dz))))
           throw Error('红石线路出现孤立红石粉：' + `${b.x},${b.y},${b.z}`);
       }
@@ -751,7 +758,9 @@ const PhysicalRedstone = (() => {
         const axis = facing === 'east' ? [1, 0] : facing === 'west' ? [-1, 0] : facing === 'south' ? [0, 1] : [0, -1];
         const before = get(b.x - axis[0], b.y, b.z - axis[1]);
         const after = get(b.x + axis[0], b.y, b.z + axis[1]);
-        if (!conductive(before) || !conductive(after)) throw Error('中继器缺少完整前后线路：' + `${b.x},${b.y},${b.z}`);
+        const gateOutput = facing === 'west' && before?.id === 'minecraft:orange_concrete' &&
+          get(before.x+1,before.y,before.z)?.id === 'minecraft:redstone_wall_torch';
+        if ((!conductive(before) && !gateOutput) || !conductive(after)) throw Error('中继器缺少完整前后线路：' + `${b.x},${b.y},${b.z}`);
       }
     }
     return true;
@@ -821,6 +830,215 @@ const PhysicalRedstone = (() => {
     return module.compile(plan);
   }
 
+  // Lower composite nodes anywhere in the topologically ordered graph. A
+  // reference is a pair (node id, output port), not just a node id: decoder
+  // outputs are different signals. Ordinary primitive nodes retain their IDs.
+  function expandCompositeModules(plan) {
+    if (!plan.steps.some(step => step.type === 'MUX2' || step.type === 'DECODER2')) return null;
+    const occupied = new Set(plan.steps.map(step => step.id));
+    const refs = new Map(), expanded = [], generated = new Set();
+    let next = 0;
+    const primitive = (type, sources) => {
+      let id;
+      do { id = '__physical_' + next++; } while (occupied.has(id));
+      occupied.add(id); generated.add(id);
+      expanded.push({id, type, sources, sourcePorts: type === 'NOT' ? ['A'] : ['A', 'B'],
+        sourceOutputPorts: sources.map(() => 'Y')});
+      return id;
+    };
+    for (const step of plan.steps) {
+      const sources = (step.sources || []).map((id, i) => {
+        const port = step.sourceOutputPorts?.[i] || 'Y';
+        const source = refs.get(id)?.get(port);
+        if (source === undefined) throw Error('物理红石模块端口无法解析：' + id + '.' + port);
+        return source;
+      });
+      if (step.type === 'MUX2') {
+        if (sources.length !== 3) throw Error('MUX2 需要三个输入端口');
+        const [a, b, select] = sources;
+        const nSelect = primitive('NOT', [select]);
+        const left = primitive('AND', [a, nSelect]);
+        const right = primitive('AND', [b, select]);
+        refs.set(step.id, new Map([['Y', primitive('OR', [left, right])]]));
+      } else if (step.type === 'DECODER2') {
+        if (sources.length !== 2) throw Error('DECODER2 需要两个输入端口');
+        const [a, b] = sources;
+        const nA = primitive('NOT', [a]), nB = primitive('NOT', [b]);
+        refs.set(step.id, new Map([
+          ['Y0', primitive('AND', [nA, nB])],
+          ['Y1', primitive('AND', [nA, b])],
+          ['Y2', primitive('AND', [a, nB])],
+          ['Y3', primitive('AND', [a, b])],
+        ]));
+      } else {
+        expanded.push({...step, sources, sourceOutputPorts: sources.map(() => 'Y')});
+        refs.set(step.id, new Map([['Y', step.id]]));
+      }
+    }
+    // A decoder need not have all four outputs wired. Discard only generated
+    // gates unused by any retained node, preserving the original editor graph.
+    const needed = new Set();
+    for (const step of expanded.slice().reverse()) {
+      if (!generated.has(step.id) || needed.has(step.id))
+        for (const source of step.sources) needed.add(source);
+    }
+    return {...plan, steps: expanded.filter(step => !generated.has(step.id) || needed.has(step.id))};
+  }
+
+  // A composed graph uses a dedicated row per signal. Horizontal signal buses
+  // stay at ground level. Each consumer has separate elevated input tracks,
+  // crossing intervening buses without electrically joining them. Every gate
+  // is a real NOR (or inverter) built from a powered solid block and wall torch.
+  function composedLayout(plan) {
+    const lowered = [], aliases = new Map(), used = new Set(plan.steps.map(s => s.id));
+    let serial = 0;
+    const emit = (type, sources, id) => {
+      if (id === undefined) {
+        do { id = '__nor_' + serial++; } while (used.has(id));
+        used.add(id);
+      }
+      lowered.push({id, type, sources});
+      return id;
+    };
+    const inv = a => emit('NOR', [a]);
+    const nor = (a, b) => emit('NOR', [a, b]);
+    for (const step of plan.steps) {
+      const sources = step.sources.map(id => aliases.get(id));
+      if (sources.some(id => id === undefined)) throw Error('物理红石模块图未按依赖排序');
+      const [a, b] = sources;
+      let id;
+      switch (step.type) {
+        case 'INPUT': case 'OUTPUT': id = emit(step.type, sources, step.id); break;
+        case 'NOT': id = emit('NOR', [a], step.id); break;
+        case 'NOR': id = emit('NOR', [a,b], step.id); break;
+        case 'OR': id = emit('NOR', [nor(a,b)], step.id); break;
+        case 'AND': id = emit('NOR', [inv(a),inv(b)], step.id); break;
+        case 'NAND': id = emit('NOR', [nor(inv(a),inv(b))], step.id); break;
+        case 'XOR': case 'XNOR': {
+          const t = nor(a,b), u = nor(a,t), v = nor(b,t);
+          id = step.type === 'XNOR' ? emit('NOR', [u,v], step.id)
+            : emit('NOR', [nor(u,v)], step.id);
+          break;
+        }
+        default: throw Error('物理红石模块包含尚未支持的门：' + step.type);
+      }
+      aliases.set(step.id, id);
+    }
+    if (lowered.length > 96) throw Error('展开后的物理电路超过 96 个节点，请拆分后导出');
+    const blocks = new Map(), rows = new Map(), taps = new Map(), values = new Map();
+    const outputs = [];
+    const put = (x,y,z,id,properties={}) => {
+      const item = block(x,y,z,id,properties), k = key(item);
+      const before = blocks.get(k);
+      if (before && (before.id !== item.id || JSON.stringify(before.properties) !== JSON.stringify(item.properties))) throw Error('模块布线方块冲突：' + k);
+      if (!before) blocks.set(k,item);
+      if (blocks.size > 60000) throw Error('物理红石布线超过 60000 方块，请拆分后导出');
+    };
+    const dust = (x,y,z, color='smooth_stone') => {
+      put(x,y-1,z,color); put(x,y,z,'redstone_wire');
+    };
+    // Minecraft's repeater facing is toward its input, opposite signal flow.
+    const refresh = (x,y,z, facing, powered) => {
+      put(x,y-1,z,'smooth_stone');
+      put(x,y,z,'repeater',{facing,delay:'1',locked:'false',powered:String(powered)});
+    };
+    const pins = new Map(plan.pins.map(pin => [pin.id,pin]));
+    for (const [i,step] of lowered.entries()) {
+      const z = i*16, x = i*16;
+      rows.set(step.id,{z,start:step.type === 'INPUT' ? 1 : x+10});
+      if (step.type === 'INPUT') {
+        const value = !!pins.get(step.id)?.value;
+        values.set(step.id,value);
+        put(0,0,z,'cyan_concrete');
+        put(0,0,z-1,'lever',{face:'wall',facing:'north',powered:String(value)});
+        // A lever attaches to the cyan block and powers the dust on top.
+        put(0,1,z,'redstone_wire'); dust(1,1,z);
+        continue;
+      }
+      const value = step.type === 'OUTPUT' ? values.get(step.sources[0]) : !step.sources.some(id=>values.get(id));
+      values.set(step.id,value);
+      for (const [j,id] of step.sources.entries()) {
+        const source = rows.get(id), track = x+j*4;
+        if (!source || track <= source.start || source.z >= z) throw Error('物理红石模块依赖错误');
+        if (!taps.has(id)) taps.set(id,[]);
+        taps.get(id).push(track);
+        const signal = values.get(id);
+        // A repeater isolates the branch from the source trunk. The two ramps
+        // rise/drop one block per cell; the bridge is 4 blocks above the buses.
+        refresh(track,1,source.z+1,'north',signal);
+        dust(track,1,source.z+2);
+        for (let k=3;k<=6;k++) dust(track,k-1,source.z+k);
+        for (let zz=source.z+7;zz<=z-7;zz++) {
+          if ((zz-source.z-7)%8===2 && zz<z-7) refresh(track,5,zz,'north',signal);
+          else dust(track,5,zz);
+        }
+        for (let k=6;k>=3;k--) dust(track,k-2,z-k);
+        dust(track,1,z-2);
+        refresh(track,1,z-1,'north',signal);
+      }
+      for (let xx=x;xx<=x+6;xx++) dust(xx,1,z);
+      // Feed the solid gate block (or output lamp) with an isolated repeater.
+      refresh(x+7,1,z,'west',step.type==='OUTPUT' ? value : !value);
+      put(x+8,0,z,'smooth_stone');
+      if (step.type==='OUTPUT') {
+        put(x+8,1,z,'redstone_lamp',{lit:String(value)});
+        outputs.push({id:step.id,x:x+8,y:1,z});
+      } else {
+        put(x+8,1,z,'orange_concrete');
+        put(x+9,1,z,'redstone_wall_torch',{facing:'east',lit:String(value)});
+        dust(x+10,1,z);
+      }
+    }
+    for (const [id,tracks] of taps) {
+      const {z,start}=rows.get(id), end=Math.max(...tracks);
+      const targets=new Set(tracks);
+      let last=start;
+      for (let x=start+1;x<=end;x++) {
+        // Keep branch junctions as dust; the next cell can refresh the bus.
+        if (x-last>=10 && !targets.has(x) && x<end) {
+          refresh(x,1,z,'west',values.get(id)); last=x;
+        } else dust(x,1,z);
+      }
+    }
+    const result=[...blocks.values()];
+    // Seed and propagate initial dust power through the actual placed tracks.
+    // No scoreboard/tick simulation is added to the world.
+    const at = (x,y,z) => blocks.get(`${x},${y},${z}`);
+    const powered = new Map(), queue = [];
+    const seed = (b,strength) => {
+      if (b?.id !== 'minecraft:redstone_wire' || strength <= (powered.get(b) || 0)) return;
+      powered.set(b,strength); queue.push(b);
+    };
+    for (const b of result) {
+      if (b.id==='minecraft:lever' && b.properties.powered==='true') seed(at(b.x,b.y+1,b.z+1),15);
+      if (b.id==='minecraft:redstone_wall_torch' && b.properties.lit==='true') seed(at(b.x+1,b.y,b.z),15);
+      if (b.id==='minecraft:repeater' && b.properties.powered==='true') {
+        const [dx,dz]=b.properties.facing==='west' ? [1,0] : [0,1];
+        seed(at(b.x+dx,b.y,b.z+dz),15);
+      }
+    }
+    for (let i=0;i<queue.length;i++) {
+      const b=queue[i], strength=powered.get(b)-1;
+      for (const [dx,dz] of [[1,0],[-1,0],[0,1],[0,-1]]) {
+        const next=at(b.x+dx,b.y,b.z+dz);
+        if (next?.id==='minecraft:redstone_wire') seed(next,strength);
+        else if (next && !at(b.x,b.y+1,b.z)) seed(at(b.x+dx,b.y+1,b.z+dz),strength);
+        else if (!next) seed(at(b.x+dx,b.y-1,b.z+dz),strength);
+      }
+    }
+    for (const b of result) if (b.id==='minecraft:redstone_wire') b.properties.power=String(powered.get(b)||0);
+    // A powered repeater must actually receive a nonzero signal; reject a
+    // too-long or accidentally joined route rather than writing a bad save.
+    for (const b of result) if (b.id==='minecraft:repeater') {
+      const [dx,dz]=b.properties.facing==='west' ? [-1,0] : [0,-1];
+      const strength=powered.get(at(b.x+dx,b.y,b.z+dz))||0;
+      if ((strength>0)!==(b.properties.powered==='true')) throw Error('物理红石模块信号强度校验失败：'+key(b));
+    }
+    validateStructure(result);
+    validateElectricalContinuity(result);
+    return {mode:'physical-composite-v1',blocks:result,chain:lowered.map(({id,type})=>({id,type})),outputs};
+  }
+
   function compile(plan) {
     const {steps, pins} = plan;
     const byId = new Map(steps.map(s => [s.id, s]));
@@ -831,6 +1049,8 @@ const PhysicalRedstone = (() => {
     if (decoder) return decoder;
     const mux = compileModule('MUX2', plan);
     if (mux) return mux;
+    const expanded = expandCompositeModules(plan);
+    if (expanded) return composedLayout(expanded);
     const ripple = compileModule('RIPPLE_ADDER', plan);
     if (ripple) return ripple;
     const full = compileModule('FULL_ADDER', plan);
@@ -911,6 +1131,6 @@ const PhysicalRedstone = (() => {
     return {mode: 'physical-linear-v1', blocks, chain: chain.map(s => ({id: s.id, type: s.type}))};
   }
 
-  return {block, notGate, validateBlocks, validateStructure, validateElectricalContinuity, normalizeBlocks, compile, compileModule, moduleCatalog, mux2, decoder2, twoInputGate, twoInputDeMorgan, xorFourNor, halfAdder, fullAdder, rippleAdder, serialBinaryChain, expressionTree, outputBank};
+  return {block, notGate, validateBlocks, validateStructure, validateElectricalContinuity, normalizeBlocks, compile, compileModule, moduleCatalog, expandCompositeModules, mux2, decoder2, twoInputGate, twoInputDeMorgan, xorFourNor, halfAdder, fullAdder, rippleAdder, serialBinaryChain, expressionTree, outputBank};
 })();
 if (typeof module !== 'undefined') module.exports = PhysicalRedstone;

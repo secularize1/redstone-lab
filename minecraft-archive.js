@@ -227,12 +227,14 @@ const MinecraftArchive = (() => {
   const nbyteArray = value => ({__nbt: true, type: 7, value});
 
   function packedValues(values, bits) {
-    const words = Array(Math.ceil(values.length * bits / 64)).fill(0n);
+    // Java 1.20.1 stores floor(64 / bits) entries per long; entries
+    // never straddle two longs (including 5-bit palettes and 9-bit heights).
+    const perWord = Math.floor(64 / bits);
+    const words = Array(Math.ceil(values.length / perWord)).fill(0n);
     const mask = (1n << BigInt(bits)) - 1n;
     values.forEach((value, i) => {
-      const bit = i * bits, word = Math.floor(bit / 64), shift = bit % 64;
+      const word = Math.floor(i / perWord), shift = (i % perWord) * bits;
       words[word] |= (BigInt(value) & mask) << BigInt(shift);
-      if (shift + bits > 64) words[word + 1] |= (BigInt(value) & mask) >> BigInt(64 - shift);
     });
     return words;
   }
@@ -270,12 +272,22 @@ const MinecraftArchive = (() => {
     const chunkNbt = chunk => {
       const sections = [];
       for (let sy = -4; sy <= 4; sy++) {
-        const values = Array(4096).fill(null);
-        for (let ly = 0; ly < 16; ly++) for (let lz = 0; lz < 16; lz++) for (let lx = 0; lx < 16; lx++) values[(ly << 8) | (lz << 4) | lx] = terrain(sy * 16 + ly);
-        for (const b of chunk.placed.values()) if (Math.floor(b.y / 16) === sy) values[((b.y & 15) << 8) | (local16(b.z) << 4) | local16(b.x)] = b.id;
+        // A palette entry is a complete block state, not merely a block ID.
+        // Reusing one entry per ID loses repeater directions, dust shapes and
+        // independent lever/lamp states inside the same chunk section.
+        const values = Array(4096);
+        for (let ly = 0; ly < 16; ly++) values.fill(terrain(sy * 16 + ly), ly * 256, (ly + 1) * 256);
+        const states = new Map();
+        for (const b of chunk.placed.values()) if (Math.floor(b.y / 16) === sy) {
+          const props = Object.fromEntries(Object.entries(b.properties || {}).sort(([a],[b]) => a.localeCompare(b)));
+          const id = JSON.stringify([b.id, props]);
+          values[((b.y & 15) << 8) | (local16(b.z) << 4) | local16(b.x)] = id;
+          states.set(id, state(b.id, props));
+        }
         const paletteIds = [...new Set(values)];
-        const palette = paletteIds.map(id => state(id, values.find(v => v === id) === undefined ? {} : (chunk.placed.values().find(b => b.id === id)?.properties || {})));
-        const indices = values.map(v => paletteIds.indexOf(v));
+        const palette = paletteIds.map(id => states.get(id) || state(id));
+        const paletteIndex = new Map(paletteIds.map((id,i) => [id,i]));
+        const indices = values.map(v => paletteIndex.get(v));
         const blockStates = {palette: nlist(10, palette)};
         if (paletteIds.length > 1) blockStates.data = nlongArray(packedValues(indices, Math.max(4, Math.ceil(Math.log2(paletteIds.length)))));
         // Explicit light arrays keep prebuilt chunks bright before Minecraft's
